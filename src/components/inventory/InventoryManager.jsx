@@ -40,6 +40,18 @@ import { validators } from '../../utils/validators';
 import { useIntent } from '../../hooks/useIntent';
 
 export function InventoryManager({ appUser, warehouses, setGlobalLoading, warehouseMap }) {
+  // 🏬 قيمة المخزن من ملف Excel → رقم مخزن حقيقي. Excel (خصوصاً بالعربي) ساعات بيحط حروف مخفية
+  // حوالين الكلمة (اتجاه الكتابة)، أو حد يكتب "Main" أو اسم المخزن بدل رقمه، فالصنف كان بيتسجل
+  // على مخزن مش موجود: يظهر في «كل المخازن» بس، والكاشير يقول «مش في مخزنك».
+  const resolveWarehouseId = (raw) => {
+    const clean = (v) => String(v ?? '').replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00A0]/g, '').trim().toLowerCase();
+    const v = clean(raw);
+    if (!v) return null;
+    const list = Array.isArray(warehouses) && warehouses.length ? warehouses : [{ id: 'main', name: 'المخزن الرئيسي' }];
+    const hit = list.find((w) => clean(w.id) === v) || list.find((w) => clean(w.name) === v)
+      || (['main', 'الرئيسي', 'المخزن الرئيسي', 'رئيسي'].includes(v) ? { id: 'main' } : null);
+    return hit ? hit.id : null;
+  };
   const [items, setItems] = useState([]);
   const [movementItem, setMovementItem] = useState(null);
   const [showScanner, setShowScanner] = useState(false);
@@ -116,6 +128,9 @@ const fixSearchKeys = async () => {
     const withDefaults = (data, extra = {}) => ({
       ...withDeletedFlag(data),
       ...(data.warehouseId === undefined ? { warehouseId: 'main' } : {}),
+      // 🛠️ تصحيح أصناف اتسجلت على مخزن مكتوب غلط (حروف مخفية من Excel / Main / اسم المخزن)
+      ...(data.warehouseId !== undefined && !(data.warehouseId in (warehouseMap || {})) && resolveWarehouseId(data.warehouseId)
+        ? { warehouseId: resolveWarehouseId(data.warehouseId) } : {}),
       ...extra,
     });
 
@@ -663,6 +678,7 @@ useEffect(() => {
 
       const errors = [];
       const validData = [];
+      const unknownWh = new Set();
 
       data.forEach((row, index) => {
         if (!row.serialNumber || !row.name) {
@@ -693,8 +709,11 @@ useEffect(() => {
           tags: row.tags ? row.tags.split(',').map(t => t.trim()) : [],
           notes: row.notes || '',
           // 🛠️ FIX: عمود warehouseId في القالب كان بيتجاهل؛ دلوقتي بيتاخد للي مسموح له يشوف كل المخازن
-          warehouseId: (canPickAnyWarehouse && String(row.warehouseId || '').trim()) || appUser.assignedWarehouseId || 'main'
+          warehouseId: (canPickAnyWarehouse && resolveWarehouseId(row.warehouseId)) || appUser.assignedWarehouseId || 'main'
         });
+        if (canPickAnyWarehouse && String(row.warehouseId ?? '').trim() && !resolveWarehouseId(row.warehouseId)) {
+          unknownWh.add(String(row.warehouseId).trim());
+        }
       });
 
       if (errors.length > 0) {
@@ -706,6 +725,7 @@ useEffect(() => {
         setImportErrors([]);
         setShowImportModal(true);
         showSuccess(`تم تحميل ${validData.length} صنف بنجاح`);
+        if (unknownWh.size) showWarning(`مخزن مش معروف في الملف (${[...unknownWh].slice(0, 3).join('، ')}) — الأصناف دي هتتسجل على مخزنك`);
       }
       
       setGlobalLoading(false);
