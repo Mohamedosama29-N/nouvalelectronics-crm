@@ -16,6 +16,7 @@ import { logUserActivity } from '../../utils/activityLog';
 import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alerts';
 import { buildInventorySearchTokens, normalizeSearch, normalizeSerial } from '../../utils/search';
 import { exportToCSV } from '../../utils/exportUtils';
+import { ymdLocal } from '../../utils/localDate';
 
 // 🛠️ "حجز" المرتجع بشكل ذري قبل معالجته: بيقلب الحالة من pending لحالة وسيطة جوه transaction،
 // فلو أدمنين ضغطوا موافقة/رفض في نفس اللحظة، واحد بس ينجح والتاني ياخد "تمت معالجته بالفعل"
@@ -321,7 +322,7 @@ const handleApproveReturn = async (returnId) => {
         condition: 'defective',
         customerName: returnData.customerName || '',
         customerPhone: returnData.customerPhone || '',
-        returnDate: new Date().toISOString().split('T')[0],
+        returnDate: ymdLocal(),
         warehouseId: 'returns',
         price: price,
         quantity: quantity,
@@ -342,7 +343,7 @@ const handleApproveReturn = async (returnId) => {
         condition: 'defective',
         customerName: returnData.customerName || '',
         customerPhone: returnData.customerPhone || '',
-        returnDate: new Date().toISOString().split('T')[0],
+        returnDate: ymdLocal(),
         warehouseId: 'returns',
         price: price,
         quantity: quantity,

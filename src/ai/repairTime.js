@@ -10,6 +10,7 @@
 //   الصافي     = الإجمالي − انتظار العميل − انتظار القطع  (وقت الشغل الفعلي علينا)
 import { toDate, ticketWarehouseOf } from '../utils/liveStats';
 import { REPAIR_DONE_STATUSES } from '../constants/tickets';
+import { ymdLocal } from '../utils/localDate';
 
 export const DONE_STATUSES = ['delivered_to_customer', 'delivered_asc', 'closed'];
 export const NOT_REPAIRED = ['rejected_by_customer', 'rejected_and_delivered', 'damaged_disposed'];
@@ -139,7 +140,7 @@ export function buildRepairTimeReport(tickets, { from, to, slaHours = { high: 4,
   const trendRows = fixed.length ? fixed.map((r) => ({ at: r.repairedAt, v: r.repair, net: r.repair })) : repaired.map((r) => ({ at: r.completedAt, v: r.total, net: r.net }));
   trendRows.forEach((r) => {
     const d = new Date(r.at); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 1) % 7));
-    const k = d.toISOString().slice(0, 10);
+    const k = ymdLocal(d);
     const w = weeks.get(k) || { name: k, sum: 0, net: 0, n: 0 };
     w.sum += r.v; w.net += r.net; w.n += 1; weeks.set(k, w);
   });

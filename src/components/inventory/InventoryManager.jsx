@@ -34,6 +34,7 @@ import { logUserActivity } from '../../utils/activityLog';
 import { showConfirm, showError, showInfo, showSuccess, showWarning } from '../../utils/alerts';
 import { parseCSV } from '../../utils/csvParser';
 import { exportToCSV, exportToExcel } from '../../utils/exportUtils';
+import { backupCollectionsToFile, deleteAllDocs } from '../../utils/fullBackup';
 import { buildInventorySearchTokens, buildQueryTokens, buildSearchTokens, normalizePhone, normalizeSearch, normalizeSerial, sanitizeDocId } from '../../utils/search';
 import { validators } from '../../utils/validators';
 import { useIntent } from '../../hooks/useIntent';
@@ -83,6 +84,9 @@ export function InventoryManager({ appUser, warehouses, setGlobalLoading, wareho
   const [selectedItems, setSelectedItems] = useState(new Set());
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState('');
+  const canPickAnyWarehouse = appUser?.role === 'admin' || !!appUser?.permissions?.viewAllWarehouses;
+  // 🗑️ حذف كل المخزون بزرار واحد (للأدمن)
+  const [wipe, setWipe] = useState({ open: false, confirm: '', backup: true, total: null, running: false, done: 0 });
   const [availableTags, setAvailableTags] = useState([]);
   const [selectedTags, setSelectedTags] = useState([]);
 
@@ -392,6 +396,52 @@ useEffect(() => {
     setGlobalLoading(false);
   };
 
+  // 🗑️ حذف كل أصناف المخزون مرة واحدة (كل المخازن، ومعاهم الأصناف المحذوفة حذف ناعم)
+  const WIPE_WORD = 'حذف الكل';
+  const openWipeAll = async () => {
+    setWipe({ open: true, confirm: '', backup: true, total: null, running: false, done: 0 });
+    try {
+      const c = await getCountFromServer(collection(db, 'inventory'));
+      setWipe((w) => ({ ...w, total: c.data().count }));
+    } catch (e) {
+      console.error('count inventory', e);
+      setWipe((w) => ({ ...w, total: -1 }));
+    }
+  };
+
+  const handleWipeAll = async () => {
+    if (appUser.role !== 'admin') { showError('الحذف الكامل للمخزون للأدمن بس'); return; }
+    if (wipe.confirm.trim() !== WIPE_WORD) { showError(`اكتب "${WIPE_WORD}" للتأكيد`); return; }
+    const confirmed = await showConfirm(
+      'تأكيد نهائي',
+      'كل أصناف المخزون في كل المخازن هتتمسح نهائياً. متأكد؟',
+      'warning',
+      'أيوه، امسح كل المخزون'
+    );
+    if (!confirmed) return;
+    setWipe((w) => ({ ...w, running: true, done: 0 }));
+    setGlobalLoading(true);
+    try {
+      if (wipe.backup) {
+        const counts = await backupCollectionsToFile(['inventory'], { user: appUser, label: 'inventory-before-wipe' });
+        showInfo(`اتنزّلت نسخة احتياطية فيها ${(counts.inventory || 0).toLocaleString('ar-EG')} صنف قبل الحذف`);
+      }
+      const deleted = await deleteAllDocs('inventory', (n) => setWipe((w) => ({ ...w, done: n })));
+      await logUserActivity(appUser, 'حذف كل المخزون', `تم حذف ${deleted} صنف (كل المخازن)${wipe.backup ? ' بعد تنزيل نسخة احتياطية' : ''}`);
+      showSuccess(`تم حذف ${deleted.toLocaleString('ar-EG')} صنف من المخزون`);
+      setWipe({ open: false, confirm: '', backup: true, total: null, running: false, done: 0 });
+      setSelectedItems(new Set());
+      setPageCursors([null]);
+      loadItems(1);
+      loadTotalCount();
+    } catch (error) {
+      console.error('Wipe inventory error:', error);
+      showError(`الحذف وقف في النص (اتمسح ${wipe.done} صنف). تقدر تدوس تاني يكمّل الباقي. السبب: ${error.message}`);
+      setWipe((w) => ({ ...w, running: false }));
+    }
+    setGlobalLoading(false);
+  };
+
   // دالة التحقق من السيريال
   const checkSerialAvailability = async (serial) => {
 
@@ -621,10 +671,13 @@ useEffect(() => {
         }
 
         const serial = normalizeSerial(row.serialNumber);
-        const quantity = parseInt(row.quantity) || 1;
-        const price = parseFloat(row.price) || 0;
+        // 🛠️ FIX: كانت «parseInt(x) || 1» فأي صنف رصيده 0 في الملف كان بيدخل بكمية 1 (وminStock 0 كان بيبقى 2)
+        const numOr = (v, def, parse) => (v === undefined || v === null || String(v).trim() === '' ? def : parse(String(v).replace(/,/g, '')));
+        const quantity = numOr(row.quantity, 1, (v) => parseInt(v, 10));
+        const price = numOr(row.price, 0, parseFloat);
+        const minStock = numOr(row.minStock, 2, (v) => parseInt(v, 10));
 
-        if (quantity < 0 || price < 0) {
+        if (!Number.isFinite(quantity) || !Number.isFinite(price) || !Number.isFinite(minStock) || quantity < 0 || price < 0 || minStock < 0) {
           errors.push(`الصف ${index + 2}: قيم غير صالحة`);
           return;
         }
@@ -634,12 +687,13 @@ useEffect(() => {
           name: row.name,
           quantity,
           price,
-          minStock: parseInt(row.minStock) || 2,
+          minStock,
           category: row.category || 'عام',
           location: row.location || '',
           tags: row.tags ? row.tags.split(',').map(t => t.trim()) : [],
           notes: row.notes || '',
-          warehouseId: appUser.assignedWarehouseId || 'main'
+          // 🛠️ FIX: عمود warehouseId في القالب كان بيتجاهل؛ دلوقتي بيتاخد للي مسموح له يشوف كل المخازن
+          warehouseId: (canPickAnyWarehouse && String(row.warehouseId || '').trim()) || appUser.assignedWarehouseId || 'main'
         });
       });
 
@@ -659,6 +713,48 @@ useEffect(() => {
     };
 
     reader.readAsText(file);
+  };
+
+  // 📤 تصدير كل أصناف المخزون (مش الصفحة الحالية بس)، بنفس أعمدة قالب الاستيراد
+  const exportInventory = async (format) => {
+    setGlobalLoading(true);
+    try {
+      const base = [where('isDeleted', '==', false)];
+      if (!canPickAnyWarehouse) base.unshift(where('warehouseId', '==', appUser.assignedWarehouseId || 'main'));
+      const all = []; let cursor = null;
+      for (;;) {
+        const c = [...base, orderBy('__name__'), limit(1000)];
+        if (cursor) c.push(startAfter(cursor));
+        const snap = await getDocs(query(collection(db, 'inventory'), ...c));
+        snap.docs.forEach((d) => all.push({ id: d.id, ...d.data() }));
+        if (snap.size < 1000) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+      if (!all.length) { showInfo('مفيش أصناف للتصدير'); return; }
+      const showCost = canSeeCost(appUser);
+      const rows = all.map((i) => ({
+        serialNumber: i.serialNumber || '',
+        name: i.name || '',
+        quantity: Number(i.quantity) || 0,
+        price: Number(i.price) || 0,
+        // 🛠️ FIX: التصدير كان بيطلّع سعر التكلفة حتى للموظف اللي مش مسموح له يشوفه
+        ...(showCost ? { cost: Number(i.cost) || 0 } : {}),
+        minStock: i.minStock ?? '',
+        category: i.category || '',
+        location: i.location || '',
+        tags: Array.isArray(i.tags) ? i.tags.join(',') : '',
+        notes: i.notes || '',
+        warehouseId: i.warehouseId || 'main',
+        warehouseName: (warehouseMap && warehouseMap[i.warehouseId]) || '',
+      }));
+      if (format === 'csv') exportToCSV(rows, 'Inventory_Data');
+      else exportToExcel(rows, 'Inventory_Data', 'المخزون');
+    } catch (e) {
+      console.error('export inventory', e);
+      showError('فشل التصدير: ' + e.message);
+    } finally {
+      setGlobalLoading(false);
+    }
   };
 
   const downloadTemplate = () => {
@@ -1133,6 +1229,64 @@ useEffect(() => {
         </div>
       )}
 
+      {/* 🗑️ مودال حذف كل المخزون */}
+      {wipe.open && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-800 rounded-[1.5rem] p-6 w-full max-w-md shadow-2xl">
+            <h3 className="font-black text-lg mb-2 text-rose-600 flex items-center gap-2">
+              <TrashIcon size={20}/> حذف كل المخزون
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-2">
+              هيتمسح <span className="font-bold text-rose-600">
+                {wipe.total === null ? '...' : wipe.total < 0 ? 'كل' : wipe.total.toLocaleString('ar-EG')}
+              </span> صنف من كل المخازن بشكل نهائي (ومعاهم الأصناف المحذوفة قبل كده).
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+              الفواتير والتذاكر وسجل الحركات القديمة مش هتتمسح. لتأكيد الحذف اكتب "{WIPE_WORD}" في الخانة تحت.
+            </p>
+            <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-200 mb-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={wipe.backup}
+                disabled={wipe.running}
+                onChange={(e) => setWipe((w) => ({ ...w, backup: e.target.checked }))}
+              />
+              نزّل نسخة احتياطية من المخزون الأول (مستحسن — تتسترجع من شاشة النسخ الاحتياطي)
+            </label>
+            <input
+              type="text"
+              className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl font-bold outline-none focus:border-rose-500 mb-4 bg-white dark:bg-slate-900"
+              placeholder={`اكتب '${WIPE_WORD}' للتأكيد`}
+              value={wipe.confirm}
+              disabled={wipe.running}
+              onChange={(e) => setWipe((w) => ({ ...w, confirm: e.target.value }))}
+            />
+            {wipe.running && (
+              <p className="text-xs font-bold text-rose-600 mb-3 flex items-center gap-2">
+                <Loader2 size={14} className="animate-spin"/> جاري الحذف... {wipe.done.toLocaleString('ar-EG')}
+                {wipe.total > 0 ? ` من ${wipe.total.toLocaleString('ar-EG')}` : ''}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                onClick={handleWipeAll}
+                disabled={wipe.running || wipe.confirm.trim() !== WIPE_WORD}
+                className="flex-1 bg-rose-600 text-white py-3 rounded-xl font-bold hover:bg-rose-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                احذف كل المخزون
+              </button>
+              <button
+                onClick={() => setWipe((w) => ({ ...w, open: false }))}
+                disabled={wipe.running}
+                className="flex-1 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 py-3 rounded-xl font-bold hover:bg-slate-200 dark:hover:bg-slate-600 disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* مودال الاستيراد */}
       {showImportModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
@@ -1405,6 +1559,16 @@ useEffect(() => {
                 )}
                 
                 {appUser.role === 'admin' && (
+                  <button
+                    onClick={openWipeAll}
+                    title="حذف كل أصناف المخزون في كل المخازن مرة واحدة"
+                    className="bg-rose-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-rose-700 flex items-center justify-center gap-2"
+                  >
+                    <TrashIcon size={14}/> حذف كل المخزون
+                  </button>
+                )}
+
+                {appUser.role === 'admin' && (
                    <button 
                      onClick={()=>setShowBulkUpdate(true)} 
                      className="bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 px-4 py-2 rounded-lg text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/50 flex items-center justify-center gap-2"
@@ -1435,14 +1599,14 @@ useEffect(() => {
                 </button>
                 
                 <button 
-                  onClick={()=>exportToCSV(items, 'Inventory_Data')} 
+                  onClick={()=>exportInventory('csv')} 
                   className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-4 py-2 rounded-lg text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 flex items-center justify-center gap-2"
                 >
                   <Download size={14}/> تصدير CSV
                 </button>
 
                 <button 
-                  onClick={()=>exportToExcel(items, 'Inventory_Data', 'المخزون')} 
+                  onClick={()=>exportInventory('xlsx')} 
                   className="bg-emerald-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-emerald-700 flex items-center justify-center gap-2"
                 >
                   <Download size={14}/> تصدير Excel

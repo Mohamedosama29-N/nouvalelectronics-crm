@@ -15,6 +15,7 @@ import { toDate } from '../../utils/liveStats';
 import { addPartToTicket, findStockItem, setTicketStatusQuiet } from '../../utils/ticketParts';
 import { GovernorateMap } from './GovernorateMap';
 import { CentersReportTab } from './CentersReportTab';
+import { ymdLocal } from '../../utils/localDate';
 
 const DAY = 86400000;
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
@@ -402,7 +403,7 @@ function ContractsTab({ appUser, systemSettings }) {
     } catch { showError('معرفتش أسجل العقد'); }
   };
   const visit = async (c) => {
-    const v = { date: new Date().toISOString().slice(0, 10), by };
+    const v = { date: ymdLocal(), by };
     try { await updateDoc(doc(db, 'serviceContracts', c.id), { visits: arrayUnion(v) }); patch((arr) => arr.map((x) => (x.id === c.id ? { ...x, visits: [...(x.visits || []), v] } : x))); showSuccess('اتسجلت الزيارة'); }
     catch { showError('معرفتش أسجل الزيارة'); }
   };
@@ -411,7 +412,7 @@ function ContractsTab({ appUser, systemSettings }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         {[['due', 'محتاجة تصرّف'], ['active', 'سارية'], ['expiring', 'قربت تنتهي'], ['expired', 'منتهية'], ['all', 'الكل']].map(([k, l]) => <button key={k} type="button" onClick={() => setFilter(k)} className={`${btn} ${filter === k ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-700'}`}>{l}</button>)}
-        <button type="button" onClick={() => setForm({ type: 'maintenance', visitsPerYear: 2, startDate: new Date().toISOString().slice(0, 10) })} className={`${btn} bg-teal-600 text-white mr-auto`}><Plus size={14} /> عقد جديد</button>
+        <button type="button" onClick={() => setForm({ type: 'maintenance', visitsPerYear: 2, startDate: ymdLocal() })} className={`${btn} bg-teal-600 text-white mr-auto`}><Plus size={14} /> عقد جديد</button>
         <button type="button" onClick={load} className={`${btn} bg-slate-100 dark:bg-slate-700`}>{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}</button>
       </div>
       {form && (

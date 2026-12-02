@@ -18,6 +18,7 @@ import { showConfirm, showError, showSuccess } from '../../utils/alerts';
 import { isDateLocked, LOCKED_MESSAGE } from '../../utils/periodLock';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatDate } from '../../utils/format';
+import { ymdLocal } from '../../utils/localDate';
 
 const EXPENSE_CATEGORIES = [
   'إيجار', 'رواتب', 'كهرباء ومرافق', 'صيانة', 'نقل وشحن', 'تسويق', 'أخرى'
@@ -86,7 +87,7 @@ export function FinanceManager({ appUser, systemSettings }) {
         const amount = Number(data.finalTotal || data.total || 0);
         totalRevenue += amount;
         const date = data.timestamp?.toDate?.() || new Date(data.timestamp);
-        const dateStr = date.toISOString().split('T')[0];
+        const dateStr = ymdLocal(date);
         dailyTotals[dateStr] = (dailyTotals[dateStr] || 0) + amount;
       });
       setRevenue(totalRevenue);

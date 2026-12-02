@@ -3,10 +3,11 @@ import { mirrorDocs } from '../../data/mirror';
 import { Timestamp } from 'firebase/firestore';
 import { X, Loader2, Download, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { exportToCSV } from '../../utils/exportUtils';
+import { ymdLocal } from '../../utils/localDate';
 
 const toDate = (ts) => (ts?.toDate ? ts.toDate() : ts ? new Date(ts) : null);
 const fmt = (d) => (d ? d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '-');
-const ymd = (d) => d.toISOString().slice(0, 10);
+const ymd = (d) => ymdLocal(d);
 
 // حركة صنف واحد: مبيعات + مرتجعات فواتير + تحويلات + مرتجعات المخزن.
 // ملحوظة: مبنية على المستندات الموجودة (مفيش دفتر حركة منفصل)، فتعديلات

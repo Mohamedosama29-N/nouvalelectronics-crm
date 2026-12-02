@@ -16,13 +16,14 @@ import { customerMood, MOODS } from '../../ai/insights';
 import { useIntent } from '../../hooks/useIntent';
 import { ComplaintsTab } from './ComplaintsTab';
 import { RequestsTab } from './RequestsTab';
+import { ymdLocal } from '../../utils/localDate';
 
 const DAY = 86400000;
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const inp = 'w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500';
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors disabled:opacity-50';
 const fmt = (d) => (d ? d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-const todayYmd = () => new Date().toISOString().slice(0, 10);
+const todayYmd = () => ymdLocal();
 
 function ContactForm({ phone, name, tickets = [], appUser, onSaved, defaults = {} }) {
   const [f, setF] = useState({ type: 'call_in', outcome: 'info', note: '', ticketId: '', followUpAt: '', ...defaults });
@@ -261,7 +262,7 @@ function FollowUpTab({ appUser, systemSettings }) {
     } catch (e) { console.error(e); showError('معرفتش أسجل المتابعة'); }
   };
   const noAnswer = async (t) => {
-    const tomorrow = new Date(Date.now() + DAY).toISOString().slice(0, 10);
+    const tomorrow = ymdLocal(new Date(Date.now() + DAY));
     try { await logContact(t, 'no_answer', 'متابعة بعد التسليم — مارديش', tomorrow); showSuccess('اتسجل — هيظهر في المتابعات بكرة'); setSkip((x) => new Set([...x, t.id])); }
     catch { showError('معرفتش أسجل'); }
   };

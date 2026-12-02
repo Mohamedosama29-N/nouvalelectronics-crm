@@ -2,9 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Sun, X, Wand2, Loader2 } from 'lucide-react';
 import { morningBrief } from '../../ai/quality';
 import { askText, friendlyAIError, isAIFeatureOn } from '../../ai/aiClient';
+import { ymdLocal } from '../../utils/localDate';
 
 const KEY = 'erp_brief_hidden';
-const todayKey = () => new Date().toISOString().slice(0, 10);
+const todayKey = () => ymdLocal();
 const readHidden = () => { try { return localStorage.getItem(KEY) === todayKey(); } catch { return false; } };
 
 // ☀️ الملخص الصباحي: امبارح حصل إيه، والنهارده محتاج إيه (من نفس بيانات الداشبورد)

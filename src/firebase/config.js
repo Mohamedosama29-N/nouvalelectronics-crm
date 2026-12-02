@@ -56,7 +56,10 @@ export const auth = getAuth(app);
 // 📉 (توفير القراءات) الكاش كبير (200MB) عشان المرايا المحلية (src/data/mirror.js) متتمسحش،
 // والفهارس المحلية بتتعمل لوحدها عشان القراءة من الكاش تبقى سريعة.
 export let persistentCacheOn = false;
+// 🗄️ على Turso: مفيش كاش Firestore (الكاش والتعديلات وقت قطع النت بيتعملوا في src/firebase/turso/firestore.js)
+export const DB_BACKEND = import.meta.env.VITE_DB_BACKEND === 'turso' ? 'turso' : 'firebase';
 const makeDb = () => {
+  if (DB_BACKEND === 'turso') return getFirestore(app);
   try {
     if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return getFirestore(app);
     const d = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: 200 * 1024 * 1024 }) });

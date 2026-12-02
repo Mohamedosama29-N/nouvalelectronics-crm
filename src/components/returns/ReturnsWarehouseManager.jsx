@@ -14,6 +14,7 @@ import { logUserActivity } from '../../utils/activityLog';
 import { showConfirm, showError, showSuccess } from '../../utils/alerts';
 import { formatDate } from '../../utils/format';
 import { normalizeSearch } from '../../utils/search';
+import { ymdLocal } from '../../utils/localDate';
 
 export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
   const [returns, setReturns] = useState([]);
@@ -28,7 +29,7 @@ export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
     condition: 'defective',
     customerName: '',
     customerPhone: '',
-    returnDate: new Date().toISOString().split('T')[0],
+    returnDate: ymdLocal(),
     warehouseId: appUser.assignedWarehouseId || 'main'
   });
 
@@ -92,7 +93,7 @@ export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
         condition: 'defective',
         customerName: '',
         customerPhone: '',
-        returnDate: new Date().toISOString().split('T')[0],
+        returnDate: ymdLocal(),
         warehouseId: appUser.assignedWarehouseId || 'main'
       });
       loadReturns();

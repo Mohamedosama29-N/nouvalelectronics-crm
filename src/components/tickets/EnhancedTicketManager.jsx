@@ -62,6 +62,7 @@ import { makeTrackToken, refreshTrackingIfAny } from '../../utils/ticketTracking
 import { notify } from '../../utils/notifications';
 import { addPartToTicket, deductTicketParts, removePartFromTicket } from '../../utils/ticketParts';
 import { useIntent } from '../../hooks/useIntent';
+import { ymdLocal } from '../../utils/localDate';
 
 export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUser, warehouseMap, onGenerateInvoice }) {
   const [tickets, setTickets] = useState([]);
@@ -1725,7 +1726,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
             repurchase: editFormData.followUpRepurchase || ''
           },
           followUpNotes: editFormData.followUpNotes || '',
-          followUpDate: editFormData.followUpDate || new Date().toISOString().split('T')[0],
+          followUpDate: editFormData.followUpDate || ymdLocal(),
           followUpBy: editFormData.followUpBy || appUser.name,
           
         updatedAt: serverTimestamp()
@@ -3092,7 +3093,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
                       <input
                         type="date"
                         className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl text-sm bg-white dark:bg-slate-900"
-                        value={editFormData.followUpDate || new Date().toISOString().split('T')[0]}
+                        value={editFormData.followUpDate || ymdLocal()}
                         onChange={(e) => setEditFormData({
                           ...editFormData,
                           followUpDate: e.target.value

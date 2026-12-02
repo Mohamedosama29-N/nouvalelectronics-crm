@@ -8,7 +8,10 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest"
+    "test": "vitest",
+    "db:migrate": "node scripts/migrate-firestore-to-turso.mjs",
+    "db:verify": "node scripts/migrate-firestore-to-turso.mjs --verify",
+    "db:selftest": "node scripts/selftest-turso.mjs"
   },
   "dependencies": {
     "@zxing/browser": "^0.2.1",

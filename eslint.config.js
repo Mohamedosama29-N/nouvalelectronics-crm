@@ -26,4 +26,9 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
+  {
+    // كود السيرفر (Vercel) وسكربتات النقل بتشتغل على Node
+    files: ['api/**/*.js', 'server/**/*.js', 'scripts/**/*.{js,mjs}', 'vite.config.js'],
+    languageOptions: { globals: { ...globals.node } },
+  },
 ])

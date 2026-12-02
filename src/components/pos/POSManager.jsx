@@ -28,6 +28,7 @@ import { logUserActivity } from '../../utils/activityLog';
 import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alerts';
 import { isValidSaleQty, readNextInvoiceNumber, sanitizeQty } from '../../utils/invoiceNumber';
 import { buildQueryTokens, buildSearchTokens, normalizePhone, normalizeSearch } from '../../utils/search';
+import { ymdLocal } from '../../utils/localDate';
 
 export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillFromTicket, onConsumeTicketPrefill }) { 
   const [sellQty, setSellQty] = useState(1);
@@ -545,37 +546,39 @@ const handleCheckout = async () => {
       // 1️⃣ كل القراءات الأول (متطلب أساسي لـ Firestore transactions)
       const invoiceCounter = await readNextInvoiceNumber(transaction);
       invId = invoiceCounter.number;
-      const itemRefs = itemsToProcess
-        .filter(item => !item.isService)
-        .map(item => doc(db, 'inventory', item.id));
-      const itemSnaps = await Promise.all(itemRefs.map(ref => transaction.get(ref)));
+      // 🛠️ FIX: نفس الصنف ممكن يبقى في أكتر من سطر في الفاتورة (مثلاً قطعة جاية من تذكرة صيانة
+      // ونفس القطعة اتضافت يدوي). قبل كده كل سطر كان بيقرا نفس الرصيد ويكتب فوق التاني، فالمخزون كان
+      // بيتخصم مرة واحدة بس والتحقق من الكمية المتاحة كان لكل سطر لوحده. دلوقتي بنجمع الكميات لكل صنف.
+      const stockLines = new Map();
+      for (const item of itemsToProcess) {
+        if (item.isService) continue;
+        const line = stockLines.get(item.id) || { ref: doc(db, 'inventory', item.id), name: item.name, qty: 0 };
+        line.qty += Number(item.quantity) || 0;
+        stockLines.set(item.id, line);
+      }
+      const lines = [...stockLines.values()];
+      const itemSnaps = await Promise.all(lines.map(l => transaction.get(l.ref)));
 
       // 2️⃣ التحقق من توفر الكمية بناءً على أحدث قراءة فعلية داخل نفس الـ transaction
-      let snapIdx = 0;
-      for (const item of itemsToProcess) {
-        if (item.isService) continue;
-        const itemSnap = itemSnaps[snapIdx++];
+      lines.forEach((line, i) => {
+        const itemSnap = itemSnaps[i];
         if (!itemSnap.exists()) {
-          throw new Error(`❌ المنتج ${item.name} غير موجود!`);
+          throw new Error(`❌ المنتج ${line.name} غير موجود!`);
         }
         const currentQty = itemSnap.data().quantity || 0;
-        if (currentQty < item.quantity) {
-          throw new Error(`❌ الكمية غير كافية للمنتج ${item.name}! المتاح: ${currentQty}, المطلوب: ${item.quantity}`);
+        if (currentQty < line.qty) {
+          throw new Error(`❌ الكمية غير كافية للمنتج ${line.name}! المتاح: ${currentQty}, المطلوب: ${line.qty}`);
         }
-      }
+      });
 
       // 3️⃣ الكتابات: خصم الكميات + إنشاء الفاتورة + تحديث العميل
-      snapIdx = 0;
-      for (const item of itemsToProcess) {
-        if (item.isService) continue;
-        const itemRef = itemRefs[snapIdx];
-        const currentQty = itemSnaps[snapIdx].data().quantity || 0;
-        snapIdx++;
-        transaction.update(itemRef, {
-          quantity: currentQty - item.quantity,
+      lines.forEach((line, i) => {
+        const currentQty = itemSnaps[i].data().quantity || 0;
+        transaction.update(line.ref, {
+          quantity: currentQty - line.qty,
           updatedAt: serverTimestamp()
         });
-      }
+      });
 
       const joinedNames = itemsToProcess.map(i => i.name).join(' + ');
       const joinedSerials = itemsToProcess.map(i => i.serialNumber).join(', ');
@@ -616,7 +619,7 @@ const handleCheckout = async () => {
           if (!item.isService && !item.underWarranty && warrantyMonths > 0) {
             const end = new Date();
             end.setMonth(end.getMonth() + warrantyMonths);
-            warrantyEndDate = end.toISOString().split('T')[0];
+            warrantyEndDate = ymdLocal(end);
           }
           return {
             ...item,

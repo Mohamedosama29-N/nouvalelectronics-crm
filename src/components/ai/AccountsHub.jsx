@@ -11,6 +11,7 @@ import { exportToExcel } from '../../utils/exportUtils';
 import { useIntent } from '../../hooks/useIntent';
 import { useMyShift } from '../../hooks/useMyShift';
 import { toDate } from '../../utils/liveStats';
+import { ymdLocal } from '../../utils/localDate';
 
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const inp = 'border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500';
@@ -23,8 +24,8 @@ const isAdmin = (u) => u?.role === 'admin';
 const canManage = (u) => isAdmin(u) || u?.role === 'main_warehouse_manager';
 const me = (u) => u?.name || u?.email || 'موظف';
 const myWh = (u) => u?.assignedWarehouseId || 'main';
-const todayStr = () => new Date().toISOString().slice(0, 10);
-const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
+const todayStr = () => ymdLocal();
+const monthStart = () => { const d = new Date(); return ymdLocal(new Date(d.getFullYear(), d.getMonth(), 1)); };
 
 function useWarehouses() {
   const [list, setList] = useState([{ id: 'main', name: 'المخزن الرئيسي' }]);

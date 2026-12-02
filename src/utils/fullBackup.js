@@ -23,7 +23,7 @@ export function serialize(v) {
   return v;
 }
 
-async function readAll(name, onPage) {
+export async function readAll(name, onPage) {
   const out = []; let last = null;
   for (;;) {
     const parts = [collection(db, name), orderBy('__name__'), limit(1000)];
@@ -59,6 +59,39 @@ export async function createFullBackup({ user, onProgress } = {}) {
   const total = Object.values(counts).reduce((s, x) => s + x, 0);
   await setDoc(doc(db, 'settings', 'general'), { backupInfo: { lastAt: serverTimestamp(), lastBy: user?.name || '', docs: total, sizeKb: Math.round(blob.size / 1024), errors: errors.length } }, { merge: true });
   return { counts, errors, total, sizeKb: Math.round(blob.size / 1024) };
+}
+
+// 💾 نسخة احتياطية لـ collections معينة بس (نفس صيغة النسخة الكاملة، فتتسترجع من نفس شاشة الاسترجاع)
+export async function backupCollectionsToFile(names, { user, label = 'partial', onProgress } = {}) {
+  const data = {}; const counts = {};
+  for (const name of names) {
+    data[name] = await readAll(name, (docs) => onProgress?.({ name, docs }));
+    counts[name] = data[name].length;
+  }
+  const at = new Date();
+  const payload = { app: 'nouval-erp', version: 2, createdAt: at.toISOString(), createdBy: user?.name || '', counts, errors: [], data };
+  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `nouval-${label}-${at.toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return counts;
+}
+
+// 🗑️ مسح كل مستندات collection (على دفعات 400) — بيرجّع العدد اللي اتمسح
+export async function deleteAllDocs(name, onProgress) {
+  let deleted = 0;
+  for (;;) {
+    const s = await getDocs(query(collection(db, name), orderBy('__name__'), limit(400)));
+    if (s.empty) break;
+    const b = writeBatch(db);
+    s.docs.forEach((d) => b.delete(d.ref));
+    await b.commit();
+    deleted += s.size;
+    onProgress?.(deleted);
+  }
+  return deleted;
 }
 
 // تذكير: بيرجّع عدد الأيام من آخر نسخة لو عدّى الحد (افتراضي 7 أيام)
