@@ -6,6 +6,8 @@
 import { quotaDay } from './readMeter';
 
 const KEY = 'erp_quota_state';
+// 🗄️ على Turso مفيش حد قراءات يومي بتاع Firebase، فوضع التوفير والحماية دي بتتقفل خالص
+export const QUOTA_OFF = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_DB_BACKEND) === 'turso';
 const RETRY_MS = 15 * 60000;
 export const ECONOMY_AT = 0.8;
 
@@ -22,6 +24,7 @@ const emit = () => { try { window.dispatchEvent(new CustomEvent('erp:quota', { d
 export const isQuotaError = (e) => e?.code === 'resource-exhausted' || /quota/i.test(String(e?.message || ''));
 
 export function markExhausted() {
+  if (QUOTA_OFF) return;
   const s = load();
   const first = !s.exhaustedAt;
   s.exhaustedAt = Date.now(); save();
@@ -30,6 +33,7 @@ export function markExhausted() {
 
 // true = متقراش من السيرفر دلوقتي (الحصة خلصت من أقل من ربع ساعة)
 export function quotaBlocked() {
+  if (QUOTA_OFF) return false;
   const s = load();
   return !!s.exhaustedAt && Date.now() - s.exhaustedAt < RETRY_MS;
 }
@@ -38,15 +42,17 @@ export function clearExhausted() { const s = load(); if (s.exhaustedAt) { s.exha
 
 // بيتنده من أي مكان قرا الاستهلاك المشترك (usageDaily)
 export function setSharedUsage(pct) {
+  if (QUOTA_OFF) return;
   const s = load();
   const before = s.usedPct >= ECONOMY_AT;
   s.usedPct = Number(pct) || 0; save();
   if (before !== (s.usedPct >= ECONOMY_AT)) emit();
 }
 
-export const economyMode = () => { const s = load(); return !!s.exhaustedAt || s.usedPct >= ECONOMY_AT; };
+export const economyMode = () => { if (QUOTA_OFF) return false; const s = load(); return !!s.exhaustedAt || s.usedPct >= ECONOMY_AT; };
 
 export function quotaStatus() {
+  if (QUOTA_OFF) return { exhausted: false, economy: false, usedPct: 0 };
   const s = load();
   return { exhausted: !!s.exhaustedAt, economy: economyMode(), usedPct: s.usedPct };
 }

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Gauge, HardDriveDownload } from 'lucide-react';
 import { FREE_LIMITS, readUsageToday, usageLevel } from '../../utils/readMeter';
 import { backupDue } from '../../utils/fullBackup';
-import { quotaStatus, setSharedUsage } from '../../utils/quotaGuard';
+import { QUOTA_OFF, quotaStatus, setSharedUsage } from '../../utils/quotaGuard';
 
 // 🔔 شريط تذكير النسخة الاحتياطية للأدمن (بيظهر فوق الصفحات)
 export function BackupReminder({ appUser, systemSettings, onOpen }) {
@@ -25,13 +25,13 @@ let usageCache = { at: 0, data: null };
 export function UsageWarning({ appUser, onOpen }) {
   const [u, setU] = useState(usageCache.data);
   useEffect(() => {
-    if (appUser?.role !== 'admin') return undefined;
+    if (appUser?.role !== 'admin' || QUOTA_OFF) return undefined;
     if (Date.now() - usageCache.at < 30 * 60000) return undefined;
     let alive = true;
     readUsageToday().then((d) => { usageCache = { at: Date.now(), data: d }; setSharedUsage((d.reads || 0) / FREE_LIMITS.reads); if (alive) setU(d); }).catch(() => {});
     return () => { alive = false; };
   }, [appUser]);
-  if (appUser?.role !== 'admin' || !u) return null;
+  if (QUOTA_OFF || appUser?.role !== 'admin' || !u) return null;
   const r = usageLevel(u.reads || 0, FREE_LIMITS.reads); const w = usageLevel(u.writes || 0, FREE_LIMITS.writes);
   const worst = r.pct >= w.pct ? { ...r, kind: 'القراءات' } : { ...w, kind: 'الكتابات' };
   if (worst.level === 'ok') return null;

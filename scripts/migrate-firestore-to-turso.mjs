@@ -125,13 +125,16 @@ async function pruneRemoved(parent, seen) {
 
 // ------------------------------------------------------------ main
 const only = opt('only') ? new Set(opt('only').split(',').map((s) => s.trim())) : null;
-const roots = (await fsdb.listCollections()).filter((c) => !only || only.has(c.id));
+const quotaExit = () => die('حصة القراءات اليومية في Firebase خلصانة دلوقتي (قبل ما النقل يبدأ). مفيش أي حاجة اتنقلت ولا اتغيرت.\n   الحصة بتتجدد الساعة 10 الصبح بتوقيت مصر، أو فعّل خطة Blaze مؤقتاً وشغّل الأمر تاني.', 2);
+process.on('unhandledRejection', (e) => { if (isQuota(e)) quotaExit(); console.error(e); process.exit(1); });
+let roots;
+try { roots = (await fsdb.listCollections()).filter((c) => !only || only.has(c.id)); } catch (e) { if (isQuota(e)) quotaExit(); throw e; }
 console.log(`\n📦 مشروع Firebase: ${key.project_id}  →  Turso: ${process.env.TURSO_DATABASE_URL}`);
 console.log(`   ${roots.length} collection\n`);
 
 const fsCounts = {};
 let total = 0;
-for (const c of roots) { fsCounts[c.id] = await countFs(c); total += fsCounts[c.id]; }
+try { for (const c of roots) { fsCounts[c.id] = await countFs(c); total += fsCounts[c.id]; } } catch (e) { if (isQuota(e)) quotaExit(); throw e; }
 
 if (!flag('verify')) {
   console.log(`🔢 إجمالي المستندات: ${fmt(total)}  (النقل بيقرا كل مستند مرة واحدة)`);
