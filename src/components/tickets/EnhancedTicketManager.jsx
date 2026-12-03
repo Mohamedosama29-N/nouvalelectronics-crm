@@ -57,6 +57,7 @@ import { TicketInsights } from '../ai/TicketInsights';
 import { TicketSmartPanel } from '../ai/TicketSmartPanel';
 import { TicketQualityCheck } from '../ai/TicketQualityCheck';
 import { TicketCustomerTools } from '../ai/TicketCustomerTools';
+import { TicketExtras } from './TicketExtras';
 import { TicketNetworkTools } from '../ai/TicketNetworkTools';
 import { makeTrackToken, refreshTrackingIfAny } from '../../utils/ticketTracking';
 import { notify } from '../../utils/notifications';
@@ -3145,6 +3146,8 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   {/* 🧾 إيصال الاستلام + رابط التتبع + رد على رسالة العميل */}
   <TicketCustomerTools ticket={fullTicketView} systemSettings={systemSettings} warehouseMap={warehouseMap}
     onTokenCreated={(token) => setFullTicketView((p) => (p ? { ...p, trackToken: token } : p))} />
+  {/* 📸 صور الجهاز + توقيع العميل + رسايل واتساب جاهزة */}
+  <TicketExtras ticket={fullTicketView} appUser={appUser} systemSettings={systemSettings} />
   {/* 🏢 المركز وقطع الغيار والضمان */}
   <TicketNetworkTools ticket={fullTicketView} systemSettings={systemSettings} appUser={appUser}
     warehouses={Object.entries(warehouseMap || {}).map(([id, name]) => ({ id, name: typeof name === 'string' ? name : name?.name || id }))}

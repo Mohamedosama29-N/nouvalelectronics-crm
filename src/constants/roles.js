@@ -43,6 +43,7 @@ export const ALL_PERMISSIONS = [
   
 
   // مبيعات
+  { key: 'approveDiscounts', label: 'الموافقة على خصم أكبر من حد الموظف', category: 'مبيعات' },
   { key: 'viewPOS', label: 'نقطة البيع', category: 'مبيعات' },
   { key: 'makeSale', label: 'إجراء عملية بيع', category: 'مبيعات' },
   { key: 'makeReturn', label: 'إجراء مرتجع', category: 'مبيعات' },

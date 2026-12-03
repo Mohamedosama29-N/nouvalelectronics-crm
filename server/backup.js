@@ -9,6 +9,13 @@ const PART_DOCS = 3000;
 
 export const cairoDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
+// بداية يوم بتوقيت القاهرة (بالمللي ثانية)
+export function cairoDayStartMs(dayStr) {
+  const guess = Date.parse(`${dayStr}T00:00:00Z`);
+  for (const off of [2, 3]) { const t = guess - off * 3600000; if (cairoDay(new Date(t)) === dayStr && cairoDay(new Date(t - 1)) !== dayStr) return t; }
+  return guess - 2 * 3600000;
+}
+
 export async function runBackup(conn, { day = cairoDay() } = {}) {
   const started = Date.now();
   const { rows: parents } = await conn.execute('SELECT parent, COUNT(*) AS n FROM docs GROUP BY parent');

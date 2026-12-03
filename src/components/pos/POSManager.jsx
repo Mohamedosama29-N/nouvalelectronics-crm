@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction
+  collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, writeBatch
 } from 'firebase/firestore';
 import {
   Receipt,
@@ -29,6 +29,7 @@ import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alert
 import { isValidSaleQty, readNextInvoiceNumber, sanitizeQty } from '../../utils/invoiceNumber';
 import { buildQueryTokens, buildSearchTokens, normalizePhone, normalizeSearch } from '../../utils/search';
 import { ymdLocal } from '../../utils/localDate';
+import { DB_IS_TURSO, callServerFn } from '../../utils/serverSession';
 
 export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillFromTicket, onConsumeTicketPrefill }) { 
   const [sellQty, setSellQty] = useState(1);
@@ -56,6 +57,9 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
   // 🆕 دفعة جزئية (تقسيط) - افتراضيًا الفاتورة بتتدفع بالكامل زي ما كان،
   // لكن تقدر تفعّل الخيار ده لو العميل هيدفع جزء بس دلوقتي
   const [isPartialPayment, setIsPartialPayment] = useState(false);
+  // 💳 تقسيم الدفع على أكتر من طريقة (كاش + فيزا + إنستاباي + محفظة)
+  const [split, setSplit] = useState({ cash: '', card: '', instapay: '', wallet: '' });
+  const splitTotal = ['cash', 'card', 'instapay', 'wallet'].reduce((a, k) => a + (Number(split[k]) || 0), 0);
   const [amountPaidNow, setAmountPaidNow] = useState('');
   const [recentCustomers, setRecentCustomers] = useState([]);
   const [, setSearchHistory] = useState([]);
@@ -498,7 +502,30 @@ const handleCheckout = async () => {
 
   // 🔑 حد الخصم المسموح للموظف
   const dc = discountCheck(appUser, calculations.subtotal, calculations.discountAmount);
-  if (!dc.ok) return showError(`الخصم ${dc.pct}% أكبر من الحد المسموح لك (${dc.max}%). اطلب موافقة المدير.`);
+  let discountApproval = null;
+  if (!dc.ok) {
+    if (!DB_IS_TURSO) return showError(`الخصم ${dc.pct}% أكبر من الحد المسموح لك (${dc.max}%). اطلب موافقة المدير.`);
+    // 🔑 موافقة المدير: يكتب إيميله والباسورد على نفس الجهاز (السيرفر بيتأكد)
+    const Swal = (await import('sweetalert2')).default;
+    const r = await Swal.fire({
+      title: 'موافقة المدير على الخصم',
+      html: `<p style="font-size:13px">الخصم ${dc.pct}% أكبر من حدك (${dc.max}%).</p>
+        <input id="mgr-email" class="swal2-input" placeholder="إيميل المدير" dir="ltr">
+        <input id="mgr-pass" type="password" class="swal2-input" placeholder="باسورد المدير" dir="ltr">
+        <input id="mgr-otp" class="swal2-input" placeholder="كود التحقق (لو مفعّل)" dir="ltr" inputmode="numeric">`,
+      showCancelButton: true, confirmButtonText: 'موافقة', cancelButtonText: 'إلغاء', focusConfirm: false,
+      preConfirm: async () => {
+        try {
+          return await callServerFn('approveDiscount', { email: document.getElementById('mgr-email').value, password: document.getElementById('mgr-pass').value, otp: document.getElementById('mgr-otp').value, pct: dc.pct });
+        } catch (e) { Swal.showValidationMessage(e.message); return false; }
+      },
+    });
+    if (!r.isConfirmed || !r.value?.ok) return;
+    discountApproval = r.value;
+  }
+  if (invoice.paymentMethod === 'split' && Math.abs(splitTotal - totalPaidNow) > 0.01) {
+    return showError(`مجموع طرق الدفع (${splitTotal}) لازم يساوي المبلغ المدفوع (${totalPaidNow})`);
+  }
   
   const confirmed = await showConfirm(
     'تأكيد البيع',
@@ -523,7 +550,7 @@ const handleCheckout = async () => {
     let customerRefForUpdate = null;
     let isNewCustomer = false;
     const normalizedInvoicePhone = normalizePhone(invoice.phone);
-    if (normalizedInvoicePhone) {
+    if (normalizedInvoicePhone && !(DB_IS_TURSO && navigator.onLine === false)) {
       const existingSnap = await getDocs(query(collection(db, 'customers'), where('phone', '==', normalizedInvoicePhone)));
       if (!existingSnap.empty) {
         customerRefForUpdate = existingSnap.docs[0].ref;
@@ -542,6 +569,82 @@ const handleCheckout = async () => {
       if (!(Number(it.price) >= 0)) throw new Error(`❌ سعر غير صالح للمنتج ${it.name}`);
     }
 
+    // 🧾 بيانات الفاتورة (نفسها في البيع العادي والبيع وقت قطع النت)
+    const makeTransactionData = (invId) => {
+      const joinedNames = itemsToProcess.map(i => i.name).join(' + ');
+      const joinedSerials = itemsToProcess.map(i => i.serialNumber).join(', ');
+
+      const transactionData = { 
+        ...calculations, 
+        customerName: invoice.customerName,
+        phone: invoice.phone,
+        email: invoice.email,
+        technicianName: invoice.technicianName,
+        discount: Number(invoice.discount) || 0,
+        discountType: invoice.discountType,
+        taxEnabled: invoice.taxEnabled,
+        installationFeeId: invoice.installationFeeId || null,
+        paymentMethod: invoice.paymentMethod,
+        ...(invoice.paymentMethod === 'split' ? { paymentSplit: Object.fromEntries(Object.entries(split).map(([k, v]) => [k, Number(v) || 0]).filter(([, v]) => v > 0)) } : {}),
+        ...(discountApproval ? { discountApprovedBy: discountApproval.name, discountApprovedById: discountApproval.id } : {}),
+        paymentDetails: invoice.paymentMethod === 'card' ? { cardLastFour: invoice.cardLastFour } :
+                       invoice.paymentMethod === 'transfer' ? { bankTransferDetails: invoice.bankTransferDetails } : {},
+        notes: invoice.notes,
+        type: 'sell', 
+        // 🆕 تقسيط/دفعة جزئية - لو الفاتورة اتدفعت بالكامل، totalPaid
+        // بيساوي finalTotal وremaining بيبقى صفر (زي ما كانت الحالة
+        // الوحيدة قبل كده)
+        totalPaid: totalPaidNow,
+        remaining: remainingAmount,
+        paymentStatus: remainingAmount > 0.01 ? 'partial' : 'paid',
+        paymentHistory: invoice.paymentMethod === 'split'
+          ? Object.entries(split).filter(([, v]) => Number(v) > 0).map(([method, v]) => ({ amount: Number(v), method, date: new Date().toISOString(), by: appUser.name }))
+          : [{
+          amount: totalPaidNow,
+          method: invoice.paymentMethod,
+          date: new Date().toISOString(),
+          by: appUser.name
+        }],
+        // ✨ ميزة جديدة: ربط الفاتورة بتذكرة الصيانة (لو الفاتورة دي طالعة من تذكرة)
+        ticketId: invoice.ticketId || null,
+        ticketNumber: invoice.ticketNumber || null,
+        items: itemsToProcess.map(item => {
+          const warrantyMonths = Number(item.warrantyMonths) || 0;
+          let warrantyEndDate = null;
+          if (!item.isService && !item.underWarranty && warrantyMonths > 0) {
+            const end = new Date();
+            end.setMonth(end.getMonth() + warrantyMonths);
+            warrantyEndDate = ymdLocal(end);
+          }
+          return {
+            ...item,
+            underWarranty: item.underWarranty || false,
+            isService: item.isService || false,
+            warrantyMonths,
+            warrantyEndDate
+          };
+        }),
+        itemName: joinedNames, 
+        serialNumber: joinedSerials, 
+        warehouseId: appUser.assignedWarehouseId || 'main', 
+        operator: appUser.name || appUser.email || 'موظف', 
+        invoiceNumber: invId, 
+        timestamp: serverTimestamp() 
+      };
+      return transactionData;
+    };
+
+    // 📴 مفيش نت: البيع يتسجل على الجهاز ويتبعت لوحده لما النت يرجع (المخزون بيتخصم بـ increment)
+    if (DB_IS_TURSO && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      invId = `OFF-${String(appUser.assignedWarehouseId || 'main').slice(0, 4).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+      const ob = writeBatch(db);
+      const qty = new Map();
+      itemsToProcess.forEach((it) => { if (!it.isService) qty.set(it.id, (qty.get(it.id) || 0) + (Number(it.quantity) || 0)); });
+      qty.forEach((q, id) => ob.update(doc(db, 'inventory', id), { quantity: increment(-q), updatedAt: serverTimestamp() }));
+      ob.set(transRef, { ...makeTransactionData(invId), offline: true });
+      ob.commit().catch((e) => console.error('offline sale', e));
+      showInfo('📴 مفيش نت: الفاتورة اتسجلت على الجهاز وهتتبعت لوحدها أول ما النت يرجع.');
+    } else
     await runTransaction(db, async (transaction) => {
       // 1️⃣ كل القراءات الأول (متطلب أساسي لـ Firestore transactions)
       const invoiceCounter = await readNextInvoiceNumber(transaction);
@@ -580,62 +683,7 @@ const handleCheckout = async () => {
         });
       });
 
-      const joinedNames = itemsToProcess.map(i => i.name).join(' + ');
-      const joinedSerials = itemsToProcess.map(i => i.serialNumber).join(', ');
-
-      const transactionData = { 
-        ...calculations, 
-        customerName: invoice.customerName,
-        phone: invoice.phone,
-        email: invoice.email,
-        technicianName: invoice.technicianName,
-        discount: Number(invoice.discount) || 0,
-        discountType: invoice.discountType,
-        taxEnabled: invoice.taxEnabled,
-        installationFeeId: invoice.installationFeeId || null,
-        paymentMethod: invoice.paymentMethod,
-        paymentDetails: invoice.paymentMethod === 'card' ? { cardLastFour: invoice.cardLastFour } :
-                       invoice.paymentMethod === 'transfer' ? { bankTransferDetails: invoice.bankTransferDetails } : {},
-        notes: invoice.notes,
-        type: 'sell', 
-        // 🆕 تقسيط/دفعة جزئية - لو الفاتورة اتدفعت بالكامل، totalPaid
-        // بيساوي finalTotal وremaining بيبقى صفر (زي ما كانت الحالة
-        // الوحيدة قبل كده)
-        totalPaid: totalPaidNow,
-        remaining: remainingAmount,
-        paymentStatus: remainingAmount > 0.01 ? 'partial' : 'paid',
-        paymentHistory: [{
-          amount: totalPaidNow,
-          method: invoice.paymentMethod,
-          date: new Date().toISOString(),
-          by: appUser.name
-        }],
-        // ✨ ميزة جديدة: ربط الفاتورة بتذكرة الصيانة (لو الفاتورة دي طالعة من تذكرة)
-        ticketId: invoice.ticketId || null,
-        ticketNumber: invoice.ticketNumber || null,
-        items: itemsToProcess.map(item => {
-          const warrantyMonths = Number(item.warrantyMonths) || 0;
-          let warrantyEndDate = null;
-          if (!item.isService && !item.underWarranty && warrantyMonths > 0) {
-            const end = new Date();
-            end.setMonth(end.getMonth() + warrantyMonths);
-            warrantyEndDate = ymdLocal(end);
-          }
-          return {
-            ...item,
-            underWarranty: item.underWarranty || false,
-            isService: item.isService || false,
-            warrantyMonths,
-            warrantyEndDate
-          };
-        }),
-        itemName: joinedNames, 
-        serialNumber: joinedSerials, 
-        warehouseId: appUser.assignedWarehouseId || 'main', 
-        operator: appUser.name || appUser.email || 'موظف', 
-        invoiceNumber: invId, 
-        timestamp: serverTimestamp() 
-      };
+      const transactionData = makeTransactionData(invId);
 
       invoiceCounter.commit();
       transaction.set(transRef, transactionData);
@@ -804,6 +852,20 @@ const handleCheckout = async () => {
                     value={invoice.cardLastFour}
                     onChange={e => setInvoice({...invoice, cardLastFour: e.target.value})}
                   />
+                </div>
+              )}
+
+              {invoice.paymentMethod === 'split' && (
+                <div className="space-y-2">
+                  {[['cash', 'كاش'], ['card', 'فيزا / بطاقة'], ['instapay', 'إنستاباي'], ['wallet', 'محفظة']].map(([k, label]) => (
+                    <div key={k} className="flex items-center gap-2">
+                      <label className="w-28 text-xs font-bold text-slate-500 dark:text-slate-400">{label}</label>
+                      <input type="number" min="0" inputMode="decimal" className="flex-1 border border-slate-200 dark:border-slate-700 p-2.5 rounded-xl font-bold text-center bg-white dark:bg-slate-900" value={split[k]} onChange={e => setSplit({ ...split, [k]: e.target.value })} />
+                    </div>
+                  ))}
+                  {(() => { const due = isPartialPayment ? Number(amountPaidNow) || 0 : calculations.finalTotal; const diff = Math.round((due - splitTotal) * 100) / 100; return (
+                    <p className={`text-xs font-bold text-center ${Math.abs(diff) < 0.01 ? 'text-emerald-600' : 'text-rose-600'}`}>المجموع {splitTotal} من {due} {Math.abs(diff) < 0.01 ? '✓' : diff > 0 ? `(ناقص ${diff})` : `(زيادة ${-diff})`}</p>
+                  ); })()}
                 </div>
               )}
 
@@ -1217,6 +1279,9 @@ const handleCheckout = async () => {
                   <option value="cash">نقداً</option>
                   <option value="card">بطاقة</option>
                   <option value="transfer">تحويل بنكي</option>
+                  <option value="instapay">إنستاباي</option>
+                  <option value="wallet">محفظة (فودافون كاش...)</option>
+                  <option value="split">تقسيم على أكتر من طريقة</option>
                 </select>
               </div>
               <div>

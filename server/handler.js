@@ -9,6 +9,7 @@ import { createTursoClient } from './turso.js';
 import { verifySession } from './session.js';
 import { authorizePublic, forgetEmployee, isPublicGet, loadEmployee, makeAuthorizer } from './rules.js';
 import { handleEvents } from './push.js';
+import { search } from './reports.js';
 
 let conn = null;
 export async function connection(env) {
@@ -65,6 +66,10 @@ export async function handleDbRequest(body, authHeader, env = process.env, ctx =
         }
         (b.writes || []).forEach((w) => { if (w.path?.startsWith('employees/')) forgetEmployee(w.path.split('/')[1]); });
         return ok(JSON.stringify({ ok: true, seq: r.seq, duplicate: r.duplicate || undefined }));
+      }
+      case 'search': { // 🔎 بحث مباشر بالاسم/السيريال/التليفون (من غير فهارس)
+        const rows = await search(c, b.s || {});
+        return ok(`{"docs":[${rows.map((r) => `{"p":${JSON.stringify(r.path)},"v":${r.ver},"d":${r.data}}`).join(',')}]}`);
       }
       case 'changes': return ok(JSON.stringify(await changes(c, Number.isFinite(Number(b.since)) ? Number(b.since) : -1)));
       default: throw new DbError('invalid-argument', `عملية غير معروفة: ${b.op}`);

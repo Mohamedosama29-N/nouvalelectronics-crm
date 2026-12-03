@@ -8,6 +8,7 @@ import { hashPassword, newTotpSecret, signSession, totpUri, verifyPassword, veri
 import { decodeValue, encodeValue } from '../src/firebase/turso/wire.js';
 import { listSnapshots, restoreSnapshot, runBackup, snapshotAsFile, snapshotCollections } from './backup.js';
 import { submitInvoiceToETA } from './eta.js';
+import { branchReport, commissions, dailyStats, deadStock, priceLog, warrantyLookup } from './reports.js';
 
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 5 * 60 * 1000;
@@ -108,6 +109,7 @@ const PUBLIC = {
 
 // ------------------------------------------------------------------ وظايف للموظف المسجّل
 const adminOnly = (emp) => { if (emp.role !== 'admin') throw err('permission-denied', 'مسموح للأدمن بس'); };
+const needPerm = (emp, ...keys) => { if (emp.role !== 'admin' && !keys.some((k) => emp.permissions?.[k])) throw err('permission-denied', 'مش عندك صلاحية التقرير ده'); };
 
 const PRIVATE = {
   async me(c, _d, _env, emp) { return { user: publicUser(emp.id, await readDoc(c, `employees/${emp.id}`)) }; },
@@ -167,6 +169,32 @@ const PRIVATE = {
     const restored = await restoreSnapshot(c, { day: String(data?.day), collections: (data?.collections || []).map(String), mode }, (writes) => commit(c, { writes }, { actor: emp }));
     (data?.collections || []).includes('employees') && restored.employees && forgetEmployee('*');
     return { restored };
+  },
+
+  // 📊 تقارير السيرفر
+  async branchReport(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); return { rows: await branchReport(c, data) }; },
+  async deadStock(c, data, _e, emp) { needPerm(emp, 'viewInventory', 'viewReports'); return { rows: await deadStock(c, data) }; },
+  async commissions(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); return { rows: await commissions(c, data) }; },
+  async warrantyLookup(c, data) { return { rows: await warrantyLookup(c, data) }; },
+  async dailyStats(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewDashboard', 'viewFinance'); return dailyStats(c, data); },
+  async priceLog(c, data, _e, emp) { needPerm(emp, 'viewReports'); return { rows: await priceLog(c, data) }; },
+
+  // 🔑 موافقة المدير على خصم أكبر من حد الموظف: المدير يكتب إيميله والباسورد (وكود التحقق لو مفعّل)
+  async approveDiscount(c, data) {
+    const email = normEmail(data?.email);
+    const pct = Number(data?.pct) || 0;
+    const tk = `throttle:${sha(`approve:${email}`)}`;
+    const th = (await kvGet(c, tk)) || { attempts: 0, lockedUntil: 0 };
+    if (th.lockedUntil > Date.now()) throw err('resource-exhausted', 'محاولات كتير غلط. استنى 5 دقايق.');
+    const bad = async (m = 'بيانات المدير غلط') => { const n = th.attempts + 1; await kvSet(c, tk, { attempts: n, lockedUntil: n >= MAX_ATTEMPTS ? Date.now() + LOCK_MS : 0 }, 3600000); throw err('unauthenticated', m); };
+    const mgr = email ? await findEmployeeByEmail(c, email) : null;
+    if (!mgr || mgr.data.isDisabled || !verifyPassword(String(data?.password || ''), mgr.data.pass).valid) return bad();
+    if (mgr.data.totpEnabled && !verifyTotp(mgr.data.totpSecret, data?.otp)) return bad('كود التحقق بتاع المدير غلط');
+    const max = mgr.data.limits?.maxDiscountPercent;
+    const allowed = mgr.data.role === 'admin' || mgr.data.permissions?.approveDiscounts || (max !== undefined && max !== null && max !== '' && Number(max) >= pct);
+    if (!allowed) throw err('permission-denied', `${mgr.data.name || 'الموظف ده'} مش مسموح له يوافق على خصم ${pct}%`);
+    await kvDel(c, tk);
+    return { ok: true, name: mgr.data.name || email, id: mgr.id };
   },
 
   async auditLog(c, data, _e, emp) {

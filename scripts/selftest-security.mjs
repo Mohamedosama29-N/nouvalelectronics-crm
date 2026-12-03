@@ -148,6 +148,44 @@ await test('daily backup + restore deleted docs + server audit log', async () =>
   assert.ok(log.length && log[0].name === 'Admin');
 });
 
+await test('server reports: branches P&L, dead stock, commissions, warranty, daily, search', async () => {
+  const now = { __op: 'serverTimestamp' };
+  const old = '@ts:2025-01-01T10:00:00.000000000Z';
+  const W = [
+    set('inventory/p1', { name: 'مضخة مياه', serialNumber: 'SN-100', quantity: 3, cost: 100, price: 150, isDeleted: false, warehouseId: 'main', category: 'مضخات' }),
+    set('inventory/p2', { name: 'Old Valve', serialNumber: 'SN-200', quantity: 4, cost: 50, price: 80, isDeleted: false, warehouseId: 'b2' }),
+    set('transactions/s1', { type: 'sell', timestamp: now, finalTotal: 300, warehouseId: 'main', operator: 'Ali', invoiceNumber: 'INV-1', customerName: 'Mona', items: [{ id: 'p1', name: 'مضخة مياه', serialNumber: 'DEV-777', quantity: 2, price: 150, cost: 100, warrantyEndDate: '2099-01-01' }] }),
+    set('transactions/s2', { type: 'sell', timestamp: old, finalTotal: 80, warehouseId: 'b2', items: [{ id: 'p2', quantity: 1, price: 80, cost: 50 }] }),
+    set('expenses/e1', { amount: 40, date: now, warehouseId: 'main' }),
+    set('tickets/t9', { assignedTechnician: 'Karim', status: 'delivered_to_customer', totalCost: 500, totalPaid: 500, deliveredAt: new Date().toISOString(), createdAt: now }),
+  ];
+  assert.equal((await db({ op: 'commit', writes: W }, admin)).status, 200);
+  const br = (await fn('branchReport', {}, admin)).body.data.rows;
+  const main = br.find((r) => r.warehouseId === 'main');
+  assert.equal(main.revenue, 300); assert.equal(main.cost, 200); assert.equal(main.expenses, 40); assert.equal(main.net, 60);
+  assert.equal((await fn('branchReport', {}, cash)).status, 403);
+  const dead = (await fn('deadStock', { days: 90 }, admin)).body.data.rows;
+  assert.ok(dead.some((r) => r.id === 'p2')); assert.ok(!dead.some((r) => r.id === 'p1'));
+  const com = (await fn('commissions', {}, admin)).body.data.rows;
+  assert.equal(com[0].tech, 'Karim'); assert.equal(com[0].total, 500);
+  const w = (await fn('warrantyLookup', { serial: 'dev-777' }, cash)).body.data.rows;
+  assert.equal(w[0].inWarranty, true); assert.equal(w[0].seller, 'Ali');
+  const d = (await fn('dailyStats', {}, admin)).body.data;
+  assert.equal(d.invoices, 1); assert.equal(d.sales, 300);
+  const sr = await db({ op: 'search', s: { coll: 'inventory', text: 'مضخه' } }, cash);
+  assert.equal(sr.body.docs.length, 1); assert.equal(sr.body.docs[0].p, 'inventory/p1');
+  assert.equal((await db({ op: 'search', s: { coll: 'inventory', text: 'SN-2' } }, cash)).body.docs[0].p, 'inventory/p2');
+  assert.equal((await db({ op: 'search', s: { coll: 'inventory', text: 'valve', warehouseId: 'main' } }, cash)).body.docs.length, 0);
+});
+
+await test('manager discount approval', async () => {
+  await db({ op: 'commit', writes: [{ type: 'update', path: 'employees/mgr', data: { 'limits.maxDiscountPercent': 10 } }] }, admin);
+  assert.equal((await fn('approveDiscount', { email: 'hr@x.com', password: 'hr1234', pct: 20 }, cash)).status, 403);
+  assert.equal((await fn('approveDiscount', { email: 'hr@x.com', password: 'hr1234', pct: 8 }, cash)).body.data.ok, true);
+  assert.equal((await fn('approveDiscount', { email: 'hr@x.com', password: 'nope', pct: 8 }, cash)).status, 401);
+  assert.equal((await db({ op: 'commit', writes: [{ type: 'update', path: 'employees/cash', data: { 'limits.maxDiscountPercent': 90 } }] }, cash)).status, 403);
+});
+
 await test('Cairo day boundaries (winter/summer)', async () => {
   assert.equal(new Date(cairoDayStartMs('2026-12-03')).toISOString(), '2026-12-02T22:00:00.000Z');
   assert.equal(new Date(cairoDayStartMs('2026-07-15')).toISOString(), '2026-07-14T21:00:00.000Z');

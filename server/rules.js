@@ -30,7 +30,7 @@ export function authorizePublic(writes, before) {
   throw new DbError('unauthenticated', 'لازم تسجيل الدخول');
 }
 
-const PRIVILEGED_EMP_FIELDS = ['role', 'permissions', 'isDisabled', 'assignedWarehouseId', 'email', 'pass', 'authUid'];
+const PRIVILEGED_EMP_FIELDS = ['role', 'permissions', 'isDisabled', 'assignedWarehouseId', 'email', 'pass', 'authUid', 'limits', 'salary', 'maintenanceCenter', 'sessionsRevokedAt'];
 const SECRET_EMP_FIELDS = ['totpSecret', 'totpPending', 'totpEnabled'];
 const DELETE_PERMS = {
   inventory: ['deleteInventoryItem', 'bulkDeleteInventory'],
@@ -67,7 +67,7 @@ export function makeAuthorizer(emp) {
           if (cur?.role === 'admin' && !own) deny('مسموح للأدمن بس');
           if (w.data?.role === 'admin') deny('مسموح للأدمن بس');
           if (own && touchesPriv && !manageUsers) deny('مش مسموح تغيّر صلاحياتك');
-          if (own && fields.some((k) => ['role', 'permissions', 'isDisabled'].includes(k))) deny('مش مسموح تغيّر صلاحياتك');
+          if (own && fields.some((k) => ['role', 'permissions', 'isDisabled', 'limits'].includes(k))) deny('مش مسموح تغيّر صلاحياتك');
           if (!own && !manageUsers) deny('مش عندك صلاحية إدارة المستخدمين');
         }
         continue;

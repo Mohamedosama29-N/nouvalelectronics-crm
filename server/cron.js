@@ -3,17 +3,11 @@
 //  2) ملخص امبارح على الإيميل (لو settings.emailWebhookUrl و dailyReportRecipients متضبطين — زي الأول)
 import { ensureSchema, readDoc } from './dbCore.js';
 import { connection } from './handler.js';
-import { cairoDay, runBackup } from './backup.js';
+import { cairoDay, cairoDayStartMs, runBackup } from './backup.js';
+export { cairoDayStartMs };
 import { decodeValue, tsFromMillis } from '../src/firebase/turso/wire.js';
 
 const plain = (raw) => decodeValue(raw, { ts: (s) => new Date(s * 1000), geo: (a, b) => [a, b], ref: (p) => p, bytes: (b) => b });
-
-// بداية يوم بتوقيت القاهرة (بالمللي ثانية)
-export function cairoDayStartMs(dayStr) {
-  const guess = Date.parse(`${dayStr}T00:00:00Z`);
-  for (const off of [2, 3]) { const t = guess - off * 3600000; if (cairoDay(new Date(t)) === dayStr && cairoDay(new Date(t - 1)) !== dayStr) return t; }
-  return guess - 2 * 3600000;
-}
 
 export async function dailySummary(conn, now = new Date()) {
   const settings = plain((await readDoc(conn, 'settings/general')) || {});

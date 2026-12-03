@@ -1,3 +1,4 @@
+import { BarcodeScannerModal } from '../common/BarcodeScannerModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { transactionsBetween, wholeCollection } from '../../data/mirror';
 import { addDoc, arrayUnion, collection, doc, getDocs, increment, limit, orderBy, query, runTransaction, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
@@ -312,12 +313,15 @@ function CountTab({ appUser, warehouses }) {
     setBusy(false);
   };
 
-  const bump = (e) => {
-    e.preventDefault();
-    const v = normalizeSerial(scan);
+  const [cam, setCam] = useState(false);
+  const bump = (e, code) => {
+    e?.preventDefault?.();
+    const raw = code ?? scan;
+    const v = normalizeSerial(raw);
     if (!v || !active) return;
     const id = Object.keys(active.lines).find((k) => normalizeSerial(active.lines[k].serialNumber) === v);
-    if (!id) { showError(`الكود ${scan} مش في المخزن ده`); setScan(''); return; }
+    if (!id) { showError(`الكود ${raw} مش في المخزن ده`); setScan(''); return; }
+    if (code) { try { navigator.vibrate?.(60); } catch { /* */ } }
     setActive((a) => ({ ...a, dirty: true, lines: { ...a.lines, [id]: { ...a.lines[id], countedQty: (Number(a.lines[id].countedQty) || 0) + 1 } } }));
     setScan('');
     scanRef.current?.focus();
@@ -389,7 +393,9 @@ function CountTab({ appUser, warehouses }) {
             {isAdmin(appUser) && <button type="button" onClick={apply} disabled={busy || !sum.mismatched} className={`${btn} bg-teal-600 text-white`}><CheckCircle2 size={14} /> تطبيق التسوية</button>}
           </div>
         </div>
-        <form onSubmit={bump} className="flex gap-2"><input ref={scanRef} autoFocus className={`${inp} flex-1 font-mono`} dir="ltr" placeholder="امسح الباركود (كل مسحة = +1)" aria-label="مسح باركود الجرد" value={scan} onChange={(e) => setScan(e.target.value)} /><button type="submit" className={`${btn} bg-teal-600 text-white`}>+1</button></form>
+        <form onSubmit={bump} className="flex gap-2"><input ref={scanRef} autoFocus className={`${inp} flex-1 font-mono`} dir="ltr" placeholder="امسح الباركود (كل مسحة = +1)" aria-label="مسح باركود الجرد" value={scan} onChange={(e) => setScan(e.target.value)} /><button type="submit" className={`${btn} bg-teal-600 text-white`}>+1</button><button type="button" onClick={() => setCam(true)} className={`${btn} bg-slate-800 text-white`}>📷 كاميرا</button></form>
+        {/* 📱 جرد بكاميرا الموبايل: كل مسحة = +1 والكاميرا بتفضل مفتوحة */}
+        {cam && <BarcodeScannerModal onDetected={(code) => { bump(null, code); setCam(false); setTimeout(() => setCam(true), 700); }} onClose={() => setCam(false)} />}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-xs">
           <div className="rounded-xl bg-slate-50 dark:bg-slate-900 p-2"><b className="block text-lg">{sum.counted}/{sum.total}</b>اتعدّ</div>
           <div className="rounded-xl bg-amber-50 dark:bg-amber-900/20 p-2"><b className="block text-lg">{sum.mismatched}</b>فيه فرق</div>

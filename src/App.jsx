@@ -94,6 +94,8 @@ const TechHub = lazyPage(() => import('./components/ai/TechHub'), 'TechHub');
 const AccountsHub = lazyPage(() => import('./components/ai/AccountsHub'), 'AccountsHub');
 const KnowledgeHub = lazyPage(() => import('./components/ai/KnowledgeHub'), 'KnowledgeHub');
 const SecurityCenter = lazyPage(() => import('./components/ai/SecurityCenter'), 'SecurityCenter');
+const ExtrasHub = lazyPage(() => import('./components/ai/ExtrasHub'), 'ExtrasHub');
+const AttendanceWidget = lazyPage(() => import('./components/ai/AttendanceWidget'), 'AttendanceWidget');
 const NotificationBell = lazyPage(() => import('./components/ai/NotificationBell'), 'NotificationBell');
 const EnhancedWarehouseManager = lazyPage(() => import('./components/warehouses/EnhancedWarehouseManager'), 'EnhancedWarehouseManager');
 const EnhancedUserManagement = lazyPage(() => import('./components/users/EnhancedUserManagement'), 'EnhancedUserManagement');
@@ -455,8 +457,10 @@ useEffect(() => {
       clearUserFromStorage();
       setAppUser((u) => { if (u) showError('انتهت جلسة الدخول. سجّل دخول تاني.'); return null; });
     };
+    const onWriteFailed = (e) => showError(`تعديل اتسجل وقت قطع النت اترفض من السيرفر: ${e.detail?.message || ''} (${(e.detail?.paths || []).slice(0, 2).join('، ')})`);
     window.addEventListener('erp:session-expired', onExpired);
-    return () => window.removeEventListener('erp:session-expired', onExpired);
+    window.addEventListener('erp:offline-write-failed', onWriteFailed);
+    return () => { window.removeEventListener('erp:session-expired', onExpired); window.removeEventListener('erp:offline-write-failed', onWriteFailed); };
   }, []);
 
   const handleLogout = () => {
@@ -687,7 +691,9 @@ useEffect(() => {
                { id: 'reports', label: 'التقارير', icon: History, permission: 'viewReports' },
                { id: 'finance', label: 'الملف المالي', icon: Wallet, permission: 'viewFinance' },
                { id: 'lowstock', label: 'النواقص', icon: AlertOctagon, permission: 'viewLowStock' },
-               { id: 'warranty_alerts', label: 'تنبيهات الضمان', icon: ShieldCheck, permission: 'viewReports' }
+               { id: 'warranty_alerts', label: 'تنبيهات الضمان', icon: ShieldCheck, permission: 'viewReports' },
+               // 📊 تقارير بتتحسب على السيرفر (Turso بس)
+               ...(DB_IS_TURSO ? [{ id: 'extras', label: 'تقارير الفروع والعمولات والضمان', icon: History, permission: null }] : [])
              ].map(item => {
                 if (item.permission && !appUser.permissions?.[item.permission] && appUser.role !== 'admin') {
                     return null;
@@ -894,6 +900,7 @@ useEffect(() => {
                 {currentView === 'accounts_hub' && 'المشتريات والجرد والخزنة'}
                 {currentView === 'knowledge' && 'قاعدة المعرفة والتحليلات الذكية'}
                 {currentView === 'security' && 'الأمان والنسخ الاحتياطي'}
+                {currentView === 'extras' && 'تقارير الفروع والعمولات والضمان'}
                 {currentView === 'invoices' && 'أرشيف الفواتير'}
                 {currentView === 'reports' && 'التقارير'}
                 {currentView === 'finance' && 'الملف المالي'}
@@ -942,6 +949,8 @@ useEffect(() => {
                 )}
                 
                 {currentView !== 'security' && <BackupReminder appUser={appUser} systemSettings={systemSettings} onOpen={() => setCurrentView('security')} />}
+                {/* 🕘 حضور وانصراف لكل الموظفين (من الموبايل أو الكمبيوتر) — على لوحة التحكم */}
+                {currentView === 'dashboard' && appUser.role !== 'admin' && <div className="mb-4"><React.Suspense fallback={null}><AttendanceWidget appUser={appUser} systemSettings={systemSettings} /></React.Suspense></div>}
                 {currentView !== 'security' && <UsageWarning appUser={appUser} onOpen={() => setCurrentView('security')} />}
                 <QuotaBanner />
                 {/* الصفحات المختلفة - كل صفحة بتتحمّل عند الحاجة فقط (React.lazy) */}
@@ -990,6 +999,9 @@ useEffect(() => {
                 )}
                 {currentView === 'knowledge' && (appUser.permissions?.knowledgeHub || appUser.role === 'admin') && (
                   <KnowledgeHub appUser={appUser} systemSettings={systemSettings} warehouses={warehouses} />
+                )}
+                {currentView === 'extras' && DB_IS_TURSO && (
+                  <ExtrasHub appUser={appUser} systemSettings={systemSettings} warehouseMap={warehouseMap} />
                 )}
                 {currentView === 'security' && (appUser.permissions?.securityCenter || appUser.role === 'admin') && (
                   <SecurityCenter appUser={appUser} systemSettings={systemSettings} />
@@ -1078,7 +1090,7 @@ useEffect(() => {
                 {/* رسالة عدم الصلاحية */}
                 {currentView !== 'dashboard' && 
                  currentView !== 'user_profile' && 
-                 !['inventory','transfers','transactions','customers','invoices','tickets','callcenter','network','center_portal','my_tickets','tech_hub','accounts_hub','knowledge','security','reports','finance','lowstock','settings','warehouses','users'].includes(currentView) && 
+                 !['inventory','transfers','transactions','customers','invoices','tickets','callcenter','network','center_portal','my_tickets','tech_hub','accounts_hub','knowledge','security','extras','reports','finance','lowstock','settings','warehouses','users'].includes(currentView) && 
                  appUser.role !== 'admin' && 
                  !appUser.permissions?.[`view${currentView.charAt(0).toUpperCase() + currentView.slice(1)}`] && (
                   <div className="flex flex-col items-center justify-center h-96 text-slate-400 dark:text-slate-500 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700">

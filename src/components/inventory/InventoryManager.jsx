@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   collection, addDoc, getDocs, doc, updateDoc, query, where, serverTimestamp, orderBy, limit, writeBatch, startAfter, getCountFromServer
 } from 'firebase/firestore';
+import * as FS from 'firebase/firestore';
+import { DB_IS_TURSO } from '../../utils/serverSession';
 import {
   Package,
   AlertTriangle,
@@ -234,8 +236,16 @@ const loadItems = useCallback(async (page = 1) => {
     constraints.push(limit(PAGE_SIZE));
 
     // 5️⃣ تنفيذ الاستعلام
-    let q = query(collection(db, 'inventory'), ...constraints);
-    const snap = await getDocs(q);
+    // 🔎 على Turso: البحث بيتعمل على السيرفر بأي جزء من الكلمة (من غير «تحديث فهارس البحث»)
+    let snap; let serverSearched = false;
+    if (DB_IS_TURSO && queryTokens.length > 0 && typeof FS.tursoSearch === 'function') {
+      const own = appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses ? (appUser.assignedWarehouseId || 'main') : '';
+      snap = { docs: await FS.tursoSearch('inventory', debouncedSearch, { limit: 200, warehouseId: own }) };
+      serverSearched = true;
+    } else {
+      let q = query(collection(db, 'inventory'), ...constraints);
+      snap = await getDocs(q);
+    }
     
     let fetched = snap.docs.map(d => ({
       id: d.id,
@@ -246,7 +256,7 @@ const loadItems = useCallback(async (page = 1) => {
     // array-contains-any بيرجع أي صنف فيه "ولو كلمة واحدة" من كلمات البحث (OR)،
     // فهنا بنتأكد إن كل كلمات البحث فعلاً موجودة في الصنف (AND) لدقة أعلى،
     // مع دعم الأصناف القديمة اللي لسه معندهاش searchTokens (باستخدام searchKey القديم).
-    if (queryTokens.length > 0) {
+    if (queryTokens.length > 0 && !serverSearched) {
       fetched = fetched.filter(i => {
         const haystack = (i.searchTokens && i.searchTokens.length > 0)
           ? i.searchTokens.join(' ')

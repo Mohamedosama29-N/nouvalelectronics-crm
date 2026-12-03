@@ -365,6 +365,7 @@ async function flushOutbox() {
         if (e.code === 'unavailable' || e.code === 'permission-denied' && /تسجيل دخول/.test(e.message)) break; // لسه مفيش نت / الجلسة خلصت: تفضل محفوظة لحد ما يسجّل دخول تاني
         writeOutbox(readOutbox().filter((x) => x.id !== item.id)); // السيرفر رفضها: مش هتنجح بالإعادة
         console.error('[turso] تعديل محفوظ اترفض من السيرفر', e);
+        try { window.dispatchEvent(new CustomEvent('erp:offline-write-failed', { detail: { message: e.message, paths: item.writes.map((w) => w.path) } })); } catch { /* */ }
         waiting.get(item.id)?.reject(e); waiting.delete(item.id);
       }
     }
@@ -388,10 +389,10 @@ async function commitWrites(writes, reads = null) {
 }
 function enqueue(id, writes) {
   writeOutbox([...readOutbox(), { id, writes, at: Date.now() }]);
-  // زي Firestore: الـ Promise بيخلص لما السيرفر يستلم فعلاً (writeOrQueue بيعتبرها «متسجلة على الجهاز»)
-  const p = new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+  // التعديل اتحفظ على الجهاز: الشاشة تكمل شغلها على طول (البيع وقت قطع النت مايقفش مستني)،
+  // وبيتبعت لوحده لما النت يرجع. لو السيرفر رفضه بعدين بيطلع تنبيه (erp:offline-write-failed).
   setTimeout(() => { flushOutbox(); }, 0);
-  return p.then(() => undefined);
+  return Promise.resolve();
 }
 
 export async function setDoc(ref, data, opts) { await commitWrites([mkSet(ref, data, opts)]); }
@@ -543,6 +544,12 @@ export function onSnapshot(ref, ...args) {
 }
 export const onSnapshotsInSync = (_db, cb) => { const t = setTimeout(cb, 0); return () => clearTimeout(t); };
 export const snapshotEqual = (a, b) => a === b;
+
+/** 🔎 بحث مباشر على السيرفر بأي جزء من الاسم/السيريال/التليفون (من غير searchTokens) */
+export async function tursoSearch(coll, text, opts = {}) {
+  const r = await call({ op: 'search', s: { coll, text, ...opts } });
+  return r.docs.map((d) => toDocSnap(d, false));
+}
 
 /** حالة الاتصال بـ Turso (للتشخيص) */
 export async function tursoPing() { return call({ op: 'ping' }); }

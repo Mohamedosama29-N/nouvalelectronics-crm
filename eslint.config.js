@@ -28,7 +28,13 @@ export default defineConfig([
   },
   {
     // كود السيرفر (Vercel) وسكربتات النقل بتشتغل على Node
-    files: ['api/**/*.js', 'server/**/*.js', 'scripts/**/*.{js,mjs}', 'vite.config.js'],
+    files: ['api/**/*.js', 'server/**/*.js', 'scripts/**/*.{js,mjs}', 'vite.config.js', 'functions/**/*.js'],
     languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    // ملفات بتشتغل جوه المتصفح كـ Service Worker / Web Worker
+    files: ['public/**/*.js'],
+    languageOptions: { globals: { ...globals.serviceworker, ...globals.worker, firebase: 'readonly' } },
+    rules: { 'no-unused-vars': 'off' },
   },
 ])

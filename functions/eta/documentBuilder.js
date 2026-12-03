@@ -42,7 +42,7 @@ export function buildETADocument(invoice, { issuerInfo, branchInfo } = {}) {
     dateTimeIssued: new Date(invoice.createdAt?.toDate?.() || invoice.createdAt || Date.now()).toISOString(),
     taxpayerActivityCode: branchInfo?.activityCode, // 🛑 كود النشاط الضريبي بتاع الفرع
     internalID: invoice.invoiceNumber,
-    invoiceLines: (invoice.items || []).map((item, idx) => ({
+    invoiceLines: (invoice.items || []).map((item) => ({
       description: item.name,
       itemType: 'GS1', // أو EGS - 🛑 حسب نظام التكويد المستخدم فعليًا
       itemCode: item.gs1Code || item.sku || '',
