@@ -11,6 +11,7 @@
 //    والاستعلام بيتعاد بس لو الـ collection بتاعته اتغيرت. وتعديلاتك بتظهر فوراً.
 //  - النت يقطع: آخر بيانات اتقرت بتتعرض من الجهاز، والتعديلات بتتحفظ وتتبعت لوحدها لما النت يرجع.
 import { decodeValue, effectiveOrders, encodeValue, getPath, sameValue } from './wire.js';
+import { getSession, sessionExpired } from '../../utils/serverSession.js';
 
 const ENV = (typeof import.meta !== 'undefined' && import.meta.env) || {};
 const POLL_MS = Math.max(3000, Number(ENV.VITE_TURSO_POLL_MS) || 15000);
@@ -24,12 +25,9 @@ export class FirestoreError extends Error {
 const transport = {
   apiUrl: ENV.VITE_TURSO_API_URL || '/api/db',
   fetch: (...a) => globalThis.fetch(...a),
-  async token(force = false) {
-    const [{ getApp }, { getAuth }] = await Promise.all([import('firebase/app'), import('firebase/auth')]);
-    const auth = getAuth(getApp());
-    try { await auth.authStateReady?.(); } catch { /* */ }
-    return auth.currentUser ? auth.currentUser.getIdToken(force) : null;
-  },
+  // 🔐 تذكرة الدخول من السيرفر (src/utils/serverSession.js)
+  async token() { return getSession(); },
+  onUnauthenticated() { sessionExpired(); },
 };
 /** للتجارب: تبديل fetch/التوكن/الرابط */
 export function __setTransport(t) { Object.assign(transport, t); }
@@ -52,7 +50,7 @@ async function call(body, retried = false) {
   try { out = JSON.parse(text); } catch { throw new FirestoreError(res.status >= 500 ? 'unavailable' : 'internal', `رد غير مفهوم من السيرفر (${res.status})`); }
   if (!res.ok || out.error) {
     const code = out.error?.code || 'internal';
-    if (code === 'unauthenticated' && !retried && token) return call(body, true); // التوكن خلص؟ نجدده مرة
+    if (code === 'unauthenticated' && token) transport.onUnauthenticated?.();
     throw new FirestoreError(code === 'unauthenticated' ? 'permission-denied' : code, out.error?.message || `HTTP ${res.status}`);
   }
   return out;
@@ -364,7 +362,7 @@ async function flushOutbox() {
         afterCommit(item.writes);
         waiting.get(item.id)?.resolve(r); waiting.delete(item.id);
       } catch (e) {
-        if (e.code === 'unavailable') break; // لسه مفيش نت
+        if (e.code === 'unavailable' || e.code === 'permission-denied' && /تسجيل دخول/.test(e.message)) break; // لسه مفيش نت / الجلسة خلصت: تفضل محفوظة لحد ما يسجّل دخول تاني
         writeOutbox(readOutbox().filter((x) => x.id !== item.id)); // السيرفر رفضها: مش هتنجح بالإعادة
         console.error('[turso] تعديل محفوظ اترفض من السيرفر', e);
         waiting.get(item.id)?.reject(e); waiting.delete(item.id);
@@ -486,10 +484,15 @@ async function refreshListener(l) {
 }
 
 const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+// 💤 لو محدش لمس الجهاز: بعد 5 دقايق التحديث يبقى كل دقيقة، وبعد 30 دقيقة يقف خالص لحد أول حركة
+// (عشان الشاشات المفتوحة طول اليوم ماتستهلكش حد الطلبات المجاني على Vercel)
+let lastActivity = Date.now();
+const IDLE_SLOW_MS = 5 * 60000; const IDLE_STOP_MS = 30 * 60000;
+const nextDelay = () => (Date.now() - lastActivity > IDLE_SLOW_MS ? Math.max(POLL_MS, 60000) : POLL_MS);
 async function poll() {
   pollTimer = null;
   if (!listeners.size) { polling = false; return; }
-  if (hidden()) { polling = false; return; } // بيرجع لما الشاشة تتفتح تاني
+  if (hidden() || Date.now() - lastActivity > IDLE_STOP_MS) { polling = false; return; } // بيرجع مع أول حركة / لما الشاشة تتفتح
   try {
     if (readOutbox().length) flushOutbox();
     if (lastSeq === null) { lastSeq = (await call({ op: 'changes', since: -1 })).seq; }
@@ -500,7 +503,7 @@ async function poll() {
       else if (r.parents.length) for (const l of listeners) if (affects(l, r.parents)) refreshListener(l);
     }
   } catch { /* النت قاطع: نحاول تاني */ }
-  pollTimer = setTimeout(poll, POLL_MS);
+  pollTimer = setTimeout(poll, nextDelay());
 }
 function ensurePolling() {
   if (polling) return;
@@ -512,6 +515,12 @@ if (typeof window !== 'undefined') {
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
     if (!hidden() && listeners.size) { if (pollTimer) clearTimeout(pollTimer); polling = true; poll(); }
   });
+  const wake = () => {
+    const wasStopped = Date.now() - lastActivity > IDLE_STOP_MS;
+    lastActivity = Date.now();
+    if (wasStopped && listeners.size && !polling) { polling = true; poll(); }
+  };
+  ['pointerdown', 'keydown', 'wheel', 'touchstart', 'mousemove'].forEach((ev) => window.addEventListener(ev, wake, { passive: true, capture: true }));
   setTimeout(() => { if (readOutbox().length) flushOutbox(); }, 1500);
   setInterval(() => { if (readOutbox().length) flushOutbox(); }, 20000);
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import html2canvas from "html2canvas";
-import { httpsCallable } from 'firebase/functions';
+import { callFunction } from '../../utils/authSession';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
   ArrowRightLeft,
@@ -15,7 +15,7 @@ import {
 import { showError, showSuccess } from '../../utils/alerts';
 import { sendEmail, sendWhatsApp, generateInvoiceHTML } from '../../utils/communications';
 import { formatDate } from '../../utils/format';
-import { db, functions } from '../../firebase/config';
+import { db } from '../../firebase/config';
 
 export function InvoiceRenderer({ data, systemSettings, onBack }) {
   const printRef = useRef();
@@ -40,8 +40,7 @@ export function InvoiceRenderer({ data, systemSettings, onBack }) {
     }
     setEtaSubmitting(true);
     try {
-      const submit = httpsCallable(functions, 'submitInvoiceToETA');
-      await submit({ invoiceId: data.id });
+      await callFunction('submitInvoiceToETA', { invoiceId: data.id });
       showSuccess('تم إرسال الفاتورة لمصلحة الضرائب - جاري المعالجة');
     } catch (error) {
       showError(`فشل الإرسال لمصلحة الضرائب: ${error?.message || error}`);

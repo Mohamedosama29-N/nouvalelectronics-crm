@@ -1,0 +1,195 @@
+// ⚙️ وظايف السيرفر (بدل Firebase Cloud Functions): POST /api/fn  { name, data }
+// الدخول، الباسورد، التحقق بخطوتين، الفاتورة الإلكترونية ETA، النسخ الاحتياطية، سجل التعديلات.
+import { createHash, randomBytes } from 'node:crypto';
+import { commit, DbError, ensureSchema, findDocs, kvDel, kvGet, kvSet, readDoc } from './dbCore.js';
+import { connection, fail, ok, sessionEmployee } from './handler.js';
+import { forgetEmployee, loadEmployee } from './rules.js';
+import { hashPassword, newTotpSecret, signSession, totpUri, verifyPassword, verifyTotp } from './session.js';
+import { decodeValue, encodeValue } from '../src/firebase/turso/wire.js';
+import { listSnapshots, restoreSnapshot, runBackup, snapshotAsFile, snapshotCollections } from './backup.js';
+import { submitInvoiceToETA } from './eta.js';
+
+const MAX_ATTEMPTS = 5;
+const LOCK_MS = 5 * 60 * 1000;
+const RESET_TTL_MS = 30 * 60 * 1000;
+const sha = (s) => createHash('sha256').update(String(s)).digest('hex');
+const normEmail = (e) => String(e || '').trim().toLowerCase();
+const err = (code, msg) => new DbError(code, msg);
+const NOW = { __op: 'serverTimestamp' };
+
+// مستند الموظف → شكل اللي الشاشات بتستخدمه (من غير أي سر)
+const plain = (raw) => decodeValue(raw, { ts: (s, n) => new Date(s * 1000 + Math.floor(n / 1e6)).toISOString(), geo: (a, b) => ({ latitude: a, longitude: b }), ref: (p) => p, bytes: (b) => b });
+function publicUser(id, raw) {
+  const d = plain(raw);
+  delete d.pass; delete d.totpSecret; delete d.totpPending;
+  return { id, ...d, permissions: d.permissions || {} };
+}
+
+const systemWrite = (c, writes, actor) => commit(c, { writes }, actor ? { actor } : {});
+const updateEmp = (c, id, data, actor) => systemWrite(c, [{ type: 'update', path: `employees/${id}`, data: encodeValue(data) }], actor).then(() => forgetEmployee(id));
+
+async function findEmployeeByEmail(c, email) {
+  const list = await findDocs(c, 'employees', { email }, 2);
+  if (list.length > 1) throw err('failed-precondition', 'فيه أكتر من حساب مسجل بنفس البريد الإلكتروني - تواصل مع مدير النظام لتصحيح المشكلة.');
+  return list[0] || null;
+}
+
+// ------------------------------------------------------------------ الوظايف العامة (من غير دخول)
+const PUBLIC = {
+  async customLogin(c, data, env) {
+    const email = normEmail(data?.email);
+    const password = String(data?.password ?? '');
+    if (!email || !password) throw err('invalid-argument', 'البريد وكلمة المرور مطلوبين');
+    const tk = `throttle:${sha(email)}`;
+    const th = (await kvGet(c, tk)) || { attempts: 0, lockedUntil: 0 };
+    if (th.lockedUntil > Date.now()) throw err('resource-exhausted', `تم قفل الحساب مؤقتاً بسبب كثرة المحاولات. حاول بعد ${Math.ceil((th.lockedUntil - Date.now()) / 60000)} دقيقة تقريباً`);
+    const failLogin = async (msg = 'البريد الإلكتروني أو كلمة المرور غير صحيحة') => {
+      const attempts = th.attempts + 1;
+      await kvSet(c, tk, { attempts, lockedUntil: attempts >= MAX_ATTEMPTS ? Date.now() + LOCK_MS : 0 }, 24 * 3600000);
+      throw err('unauthenticated', msg);
+    };
+    const doc = await findEmployeeByEmail(c, email);
+    if (!doc) return failLogin();
+    const { valid, upgraded } = verifyPassword(password, doc.data.pass);
+    if (!valid) return failLogin();
+    if (doc.data.isDisabled) throw err('permission-denied', 'هذا الحساب موقوف من قبل الإدارة.');
+    if (doc.data.totpEnabled && normEmail(env.TOTP_BYPASS_EMAIL) !== email) { // TOTP_BYPASS_EMAIL: طوارئ لو الأدمن ضيّع موبايله
+      if (!data?.otp) return { needOtp: true };
+      if (!verifyTotp(doc.data.totpSecret, data.otp)) return failLogin('كود التحقق غلط أو انتهى. افتح تطبيق Authenticator وجرّب الكود الجديد.');
+    }
+    await kvDel(c, tk);
+    await updateEmp(c, doc.id, { lastLogin: NOW, ...(upgraded ? { pass: hashPassword(password) } : {}) });
+    const session = signSession({ sub: doc.id, role: doc.data.role || 'employee' }, env);
+    return { session, user: publicUser(doc.id, (await readDoc(c, doc.path)) || doc.data) };
+  },
+
+  async requestPasswordReset(c, data) {
+    const email = normEmail(data?.email);
+    const baseUrl = String(data?.baseUrl || '');
+    if (!email) throw err('invalid-argument', 'البريد مطلوب');
+    const doc = await findEmployeeByEmail(c, email).catch(() => null);
+    if (!doc) return { success: true }; // نفس الرد دايماً عشان محدش يكتشف الإيميلات المسجلة
+    const rk = `resetcount:${sha(email)}`;
+    const n = (await kvGet(c, rk)) || 0;
+    if (n >= 3) return { success: true };
+    await kvSet(c, rk, n + 1, 3600000);
+    const token = randomBytes(24).toString('hex');
+    await kvSet(c, `reset:${token}`, { employeeId: doc.id, email }, RESET_TTL_MS);
+    const settings = plain((await readDoc(c, 'settings/general')) || {});
+    let emailSent = false;
+    if (settings.emailWebhookUrl && /^https?:\/\//.test(baseUrl)) {
+      try {
+        const res = await fetch(settings.emailWebhookUrl, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: email, subject: 'استعادة كلمة السر', body: `اضغط على الرابط ده لتحديد كلمة سر جديدة (صالح لمدة 30 دقيقة):\n${baseUrl}?resetToken=${token}`, attachments: [] }),
+        });
+        emailSent = res.ok;
+      } catch (e) { console.error('reset email failed', e); }
+    }
+    return { success: true, emailSent };
+  },
+
+  async validateResetToken(c, data) {
+    const r = data?.token ? await kvGet(c, `reset:${String(data.token)}`) : null;
+    return { valid: !!r, reason: r ? null : 'expired' };
+  },
+
+  async confirmPasswordReset(c, data) {
+    const pw = String(data?.newPassword || '');
+    if (pw.length < 6) throw err('invalid-argument', 'كلمة السر لازم تكون 6 على الأقل');
+    const key = `reset:${String(data?.token || '')}`;
+    const r = await kvGet(c, key);
+    if (!r) return { success: false, reason: 'invalid' };
+    await kvDel(c, key);
+    await updateEmp(c, r.employeeId, { pass: hashPassword(pw), sessionsRevokedAt: Date.now() });
+    return { success: true };
+  },
+};
+
+// ------------------------------------------------------------------ وظايف للموظف المسجّل
+const adminOnly = (emp) => { if (emp.role !== 'admin') throw err('permission-denied', 'مسموح للأدمن بس'); };
+
+const PRIVATE = {
+  async me(c, _d, _env, emp) { return { user: publicUser(emp.id, await readDoc(c, `employees/${emp.id}`)) }; },
+
+  async changeMyPassword(c, data, _env, emp) {
+    const next = String(data?.next || '');
+    if (next.length < 6) throw err('invalid-argument', 'الباسورد الجديد لازم يكون 6 حروف على الأقل');
+    const raw = await readDoc(c, `employees/${emp.id}`);
+    if (!verifyPassword(String(data?.current || ''), raw?.pass).valid) throw err('unauthenticated', 'الباسورد الحالي غلط');
+    await updateEmp(c, emp.id, { pass: hashPassword(next) }, emp);
+    return { ok: true };
+  },
+
+  // اقفل كل الجلسات المفتوحة على الأجهزة التانية (لو الباسورد اتسرب مثلاً)
+  async revokeMySessions(c, _d, env, emp) {
+    await updateEmp(c, emp.id, { sessionsRevokedAt: Date.now() }, emp);
+    return { session: signSession({ sub: emp.id, role: emp.role }, env) };
+  },
+
+  async totpStatus(c, _d, _env, emp) { const raw = await readDoc(c, `employees/${emp.id}`); return { enabled: !!raw?.totpEnabled }; },
+  async totpSetup(c, _d, _env, emp) {
+    const secret = newTotpSecret();
+    await updateEmp(c, emp.id, { totpPending: secret }, emp);
+    return { secret, uri: totpUri(secret, emp.email || emp.name || emp.id) };
+  },
+  async totpEnable(c, data, _env, emp) {
+    const raw = await readDoc(c, `employees/${emp.id}`);
+    if (!raw?.totpPending || !verifyTotp(raw.totpPending, data?.code)) throw err('invalid-argument', 'الكود غلط. اتأكد إن ساعة الموبايل مظبوطة وجرّب الكود الجديد.');
+    await updateEmp(c, emp.id, { totpSecret: raw.totpPending, totpPending: { __op: 'delete' }, totpEnabled: true }, emp);
+    return { enabled: true };
+  },
+  async totpDisable(c, data, _env, emp) {
+    const raw = await readDoc(c, `employees/${emp.id}`);
+    if (!verifyPassword(String(data?.password || ''), raw?.pass).valid) throw err('unauthenticated', 'الباسورد غلط');
+    if (raw?.totpEnabled && !verifyTotp(raw.totpSecret, data?.code)) throw err('invalid-argument', 'كود التحقق غلط');
+    await updateEmp(c, emp.id, { totpSecret: { __op: 'delete' }, totpEnabled: false }, emp);
+    return { enabled: false };
+  },
+  // الأدمن يلغي التحقق بخطوتين لموظف ضيّع موبايله
+  async totpReset(c, data, _env, emp) {
+    adminOnly(emp);
+    const id = String(data?.employeeId || '');
+    if (!(await loadEmployee(c, id))) throw err('not-found', 'الموظف مش موجود');
+    await updateEmp(c, id, { totpSecret: { __op: 'delete' }, totpPending: { __op: 'delete' }, totpEnabled: false, sessionsRevokedAt: Date.now() }, emp);
+    return { ok: true };
+  },
+
+  async submitInvoiceToETA(c, data, env) { return submitInvoiceToETA(c, data?.invoiceId, env); },
+
+  async listSnapshots(c, _d, _e, emp) { adminOnly(emp); return { snapshots: await listSnapshots(c) }; },
+  async snapshotCollections(c, data, _e, emp) { adminOnly(emp); return { collections: await snapshotCollections(c, String(data?.day)) }; },
+  async snapshotFile(c, data, _e, emp) { adminOnly(emp); return { docs: await snapshotAsFile(c, String(data?.day), String(data?.coll)) }; },
+  async backupNow(c, _d, _e, emp) { adminOnly(emp); return runBackup(c); },
+  async restoreSnapshot(c, data, _e, emp) {
+    adminOnly(emp);
+    const mode = data?.mode === 'overwrite' ? 'overwrite' : 'missing';
+    const restored = await restoreSnapshot(c, { day: String(data?.day), collections: (data?.collections || []).map(String), mode }, (writes) => commit(c, { writes }, { actor: emp }));
+    (data?.collections || []).includes('employees') && restored.employees && forgetEmployee('*');
+    return { restored };
+  },
+
+  async auditLog(c, data, _e, emp) {
+    adminOnly(emp);
+    const lim = Math.min(Number(data?.limit) || 200, 1000);
+    const args = []; let where = '1';
+    if (data?.employeeId) { where = 'emp = ?'; args.push(String(data.employeeId)); }
+    const { rows } = await c.execute(`SELECT seq, at, emp, name, summary FROM audit_log WHERE ${where} ORDER BY seq DESC LIMIT ${lim}`, args);
+    return { entries: rows.map((r) => ({ ...r, summary: JSON.parse(r.summary || '{}') })) };
+  },
+};
+
+export async function handleFnRequest(body, authHeader, env = process.env) {
+  try {
+    const c = await connection(env);
+    await ensureSchema(c);
+    const name = String(body?.name || '');
+    if (PUBLIC[name]) return ok(JSON.stringify({ data: await PUBLIC[name](c, body?.data || {}, env) }));
+    if (!PRIVATE[name]) throw err('not-found', `وظيفة مش معروفة: ${name}`);
+    const emp = await sessionEmployee(c, authHeader, env);
+    if (!emp) throw err('unauthenticated', 'لازم تسجيل دخول صالح');
+    return ok(JSON.stringify({ data: await PRIVATE[name](c, body?.data || {}, env, emp) }));
+  } catch (e) {
+    return fail(e);
+  }
+}

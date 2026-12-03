@@ -10,7 +10,8 @@ import { auth, db, firebaseApp } from '../firebase/config';
 
 const env = (k) => { try { return import.meta.env?.[k]; } catch { return undefined; } };
 export const AUTH_MODE = ['migrate', 'firebase'].includes(env('VITE_AUTH_MODE')) ? env('VITE_AUTH_MODE') : 'legacy';
-export const USE_LOGIN_FUNCTION = env('VITE_USE_LOGIN_FUNCTION') === 'true';
+// على Turso الدخول دايماً عن طريق السيرفر (/api/fn) — مفيش قراءة لبيانات الموظفين من المتصفح قبل الدخول
+export const USE_LOGIN_FUNCTION = env('VITE_USE_LOGIN_FUNCTION') === 'true' || env('VITE_DB_BACKEND') === 'turso';
 export const APPCHECK_KEY = env('VITE_APPCHECK_SITE_KEY') || '';
 
 // أخطاء Firebase Auth بالعربي

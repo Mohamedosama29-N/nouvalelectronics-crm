@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { REQUIRE_REAL_AUTH, initFirebaseAuth, isRealSession, endSession } from './utils/authSession';
+import { DB_IS_TURSO, getSession } from './utils/serverSession';
 import { initAppCheck } from './utils/secureAuth';
 import { BackupReminder, QuotaBanner, UsageWarning } from './components/ai/BackupReminder';
 import { FREE_LIMITS, flushUsage, readUsageToday } from './utils/readMeter';
@@ -112,7 +113,8 @@ function PageLoadingFallback() {
 
 export default function App() {
   // استعادة المستخدم من localStorage عند تحميل التطبيق (في الوضع الصارم بعد التأكد من جلسة Firebase)
-  const [appUser, setAppUser] = useState(() => (REQUIRE_REAL_AUTH ? null : loadUserFromStorage()));
+  // على Turso: المستخدم المحفوظ بيرجع بس لو تذكرة الدخول بتاعة السيرفر لسه صالحة
+  const [appUser, setAppUser] = useState(() => (REQUIRE_REAL_AUTH || (DB_IS_TURSO && !getSession()) ? null : loadUserFromStorage()));
   const [fbReady, setFbReady] = useState(false);
   const [firebaseError, setFirebaseError] = useState(null);
   const [isConnecting, setIsConnecting] = useState(!REQUIRE_REAL_AUTH);
@@ -226,7 +228,10 @@ useEffect(() => {
       setIsConnecting(true);
       setFirebaseError(null);
       
-      await getDoc(doc(db,'settings','general'));
+      if (DB_IS_TURSO) {
+        const r = await fetch(import.meta.env.VITE_TURSO_API_URL || '/api/db', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'ping' }) });
+        if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { code: 'unavailable' });
+      } else await getDoc(doc(db,'settings','general'));
       if (import.meta.env.DEV) console.log("Firebase connection successful");
       return true;
     } catch (error) {
@@ -442,6 +447,17 @@ useEffect(() => {
         unsubW(); 
     };
   }, [appUser, fbReady, firebaseError]);
+
+  // 🔐 الجلسة انتهت أو اتقفلت من السيرفر (موظف اتوقف / باسورد اتغيّر / عدّى 24 ساعة) → شاشة الدخول
+  useEffect(() => {
+    if (!DB_IS_TURSO) return undefined;
+    const onExpired = () => {
+      clearUserFromStorage();
+      setAppUser((u) => { if (u) showError('انتهت جلسة الدخول. سجّل دخول تاني.'); return null; });
+    };
+    window.addEventListener('erp:session-expired', onExpired);
+    return () => window.removeEventListener('erp:session-expired', onExpired);
+  }, []);
 
   const handleLogout = () => {
      clearUserFromStorage();

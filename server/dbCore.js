@@ -35,6 +35,11 @@ export const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS commits (id TEXT PRIMARY KEY, at INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)',
   "INSERT OR IGNORE INTO meta (k, v) VALUES ('seq', '0'), ('purged_seq', '0'), ('schema', '1')",
+  // 🧾 مين عدّل إيه (كل عملية حفظ) + جداول السيرفر الداخلية (مش بتظهر للمتصفح أبداً)
+  'CREATE TABLE IF NOT EXISTS audit_log (seq INTEGER NOT NULL, at INTEGER NOT NULL, emp TEXT, name TEXT, summary TEXT)',
+  'CREATE INDEX IF NOT EXISTS audit_at ON audit_log(at)',
+  'CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)',
+  'CREATE TABLE IF NOT EXISTS snapshots (day TEXT NOT NULL, coll TEXT NOT NULL, part INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL, gz TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (day, coll, part))',
   ...INDEXED_FIELDS.map((f) => `CREATE INDEX IF NOT EXISTS ix_${f.replace(/\W/g, '_')} ON docs(parent, ${expr(f)}, id)`),
 ];
 
@@ -149,10 +154,22 @@ export function buildQuery(q, { select = 'path, id, data, ver', countOnly = fals
   return { sql: `SELECT ${select} FROM docs WHERE ${where.join(' AND ')} ORDER BY ${orderSql} LIMIT ${pageLim}`, args, orders, lim, flip };
 }
 
-const rowJson = (r) => `{"p":${JSON.stringify(r.path)},"v":${r.ver},"d":${r.data}}`;
+// 🙈 حقول سرية عمرها ما بتطلع للمتصفح (الباسورد، مفتاح التحقق بخطوتين...)
+export const REDACT = { employees: ['pass', 'totpSecret', 'totpPending'] };
+// collections داخلية: لا قراءة ولا كتابة من المتصفح
+export const HIDDEN = new Set(['password_resets', 'loginThrottle', 'authLinks']);
+export const topColl = (path) => String(path || '').split('/').filter(Boolean)[0] || '';
+function redact(path, data) {
+  const keys = REDACT[topColl(path)];
+  if (!keys || !keys.some((k) => data.includes(`"${k}"`))) return data;
+  const d = JSON.parse(data); keys.forEach((k) => { delete d[k]; });
+  return JSON.stringify(d);
+}
+const rowJson = (r) => `{"p":${JSON.stringify(r.path)},"v":${r.ver},"d":${redact(r.path, r.data)}}`;
 
 /** بيرجع نص JSON جاهز: {"docs":[...],"next":[...]?} — next معناها فيه باقي (العميل بيكمل لوحده) */
 export async function runQuery(conn, q) {
+  if (HIDDEN.has(q.group || topColl(q.parent))) throw new DbError('permission-denied', 'غير مسموح');
   const { sql, args, orders, lim, flip } = buildQuery(q);
   const { rows } = await conn.execute(sql, args);
   let take = rows; let next = null; let bytes = 0;
@@ -173,6 +190,7 @@ export async function runQuery(conn, q) {
 const getField = (d, f) => f.split('.').reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), d) ?? null;
 
 export async function runAggregate(conn, q, spec) {
+  if (HIDDEN.has(q.group || topColl(q.parent))) throw new DbError('permission-denied', 'غير مسموح');
   const { sql, args } = buildQuery(q, { countOnly: true });
   const inner = sql.replace(/^SELECT 1 /, 'SELECT data ');
   const cols = []; const out = {};
@@ -194,6 +212,7 @@ export async function runAggregate(conn, q, spec) {
 }
 
 export async function getDocs(conn, paths) {
+  if (paths.some((p) => HIDDEN.has(topColl(p)))) throw new DbError('permission-denied', 'غير مسموح');
   if (!paths.length) return '{"docs":[]}';
   const rows = [];
   for (let i = 0; i < paths.length; i += 500) {
@@ -212,30 +231,31 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * reads (لـ runTransaction): [{ path, ver|null }] — لو المستند اتغير من بعد القراية بيرجع aborted
  * id: رقم فريد للعملية — لو اتبعتت مرتين (النت قطع بعد الحفظ) متتنفذش تاني
  */
-export async function commit(conn, { writes = [], reads = [], id = null }, { now = Date.now } = {}) {
+export async function commit(conn, { writes = [], reads = [], id = null }, { now = Date.now, authorize = null, actor = null } = {}) {
   if (writes.length > 5000) throw new DbError('invalid-argument', 'عدد كبير جداً من التعديلات في عملية واحدة');
   for (let attempt = 0; ; attempt += 1) {
-    try { return await commitOnce(conn, { writes, reads, id }, now()); } catch (e) {
+    try { return await commitOnce(conn, { writes, reads, id }, now(), authorize, actor); } catch (e) {
       if (isBusy(e) && attempt < 6) { await sleep(60 * 2 ** attempt + Math.random() * 50); continue; }
       throw e;
     }
   }
 }
 
-async function commitOnce(conn, { writes, reads, id }, nowMs) {
+async function commitOnce(conn, { writes, reads, id }, nowMs, authorize, actor) {
   const tx = await conn.transaction();
   try {
     if (id) {
       const d = await tx.execute('SELECT 1 AS x FROM commits WHERE id = ?', [String(id)]);
       if (d.rows.length) { await tx.rollback(); return { ok: true, duplicate: true }; }
     }
-    const touched = [...new Set([...writes.filter((w) => w.type !== 'delete' || reads.some((r) => r.path === w.path)).map((w) => w.path), ...reads.map((r) => r.path)])];
+    const touched = [...new Set([...writes.map((w) => w.path), ...reads.map((r) => r.path)])];
     const state = new Map();
     for (let i = 0; i < touched.length; i += 500) {
       const chunk = touched.slice(i, i + 500);
       const r = await tx.execute(`SELECT path, data, ver, created_at FROM docs WHERE path IN (${chunk.map(() => '?').join(',')})`, chunk);
       for (const row of r.rows) state.set(row.path, { data: JSON.parse(row.data), ver: row.ver, created: row.created_at });
     }
+    if (authorize) authorize(writes, (p) => (state.has(p) ? state.get(p).data : null));
     for (const rd of reads) {
       const cur = state.get(rd.path);
       if ((cur ? cur.ver : null) !== (rd.ver ?? null)) throw new DbError('aborted', 'المستند اتغير أثناء العملية، بنعيد المحاولة');
@@ -254,6 +274,10 @@ async function commitOnce(conn, { writes, reads, id }, nowMs) {
         data = applyUpdate(c.data, w.data || {}, nowTs);
       } else if (w.merge) data = mergeDeep(exists ? c.data : {}, w.data || {}, nowTs);
       else data = resolveOps(w.data || {}, undefined, nowTs) || {};
+      // 🔒 الحقول السرية (الباسورد / التحقق بخطوتين) مابتطلعش للمتصفح، فأي حفظ كامل للموظف
+      // (استرجاع نسخة يدوية مثلاً) لازم يحافظ عليها بدل ما يمسحها
+      const hidden = exists ? REDACT[topColl(w.path)] : null;
+      if (hidden && w.type !== 'update') for (const k of hidden) if (!(k in data) && k in c.data) data[k] = c.data[k];
       final.set(w.path, { data, ver: c?.ver ?? null, created: exists ? c.created : null });
     }
     const seqRow = await tx.execute("SELECT v FROM meta WHERE k = 'seq'");
@@ -274,11 +298,23 @@ async function commitOnce(conn, { writes, reads, id }, nowMs) {
       }
     }
     stmts.push({ sql: "UPDATE meta SET v = ? WHERE k = 'seq'", args: [String(seq)] });
+    if (actor) {
+      const summary = {};
+      for (const [path, f] of final) { const k = `${topColl(path)}:${f.data === null ? 'del' : state.has(path) ? 'upd' : 'new'}`; summary[k] = (summary[k] || 0) + 1; }
+      stmts.push({ sql: 'INSERT INTO audit_log (seq, at, emp, name, summary) VALUES (?, ?, ?, ?, ?)', args: [seq, nowMs, actor.id || '', actor.name || '', JSON.stringify(summary)] });
+    }
     if (id) stmts.push({ sql: 'INSERT INTO commits (id, at) VALUES (?, ?)', args: [String(id), nowMs] });
     for (let i = 0; i < stmts.length; i += 400) await tx.batch(stmts.slice(i, i + 400));
     await tx.commit();
     if (Math.random() < 0.01) housekeeping(conn, nowMs).catch(() => {});
-    return { ok: true, seq };
+    // أحداث للإشعارات: تذكرة جديدة / صنف نزل لحد الطلب
+    const events = [];
+    for (const [path, f] of final) {
+      const c = topColl(path); const before = state.get(path)?.data || null;
+      if (c === 'tickets' && f.data && !before && path.split('/').length === 2) events.push({ type: 'new_ticket', path, after: f.data });
+      if (c === 'inventory' && f.data && before) events.push({ type: 'inventory_update', path, before, after: f.data });
+    }
+    return { ok: true, seq, events };
   } catch (e) {
     await tx.rollback();
     throw e;
@@ -289,7 +325,7 @@ async function housekeeping(conn, nowMs) {
   const cutoff = nowMs - 14 * 86400000;
   const r = await conn.execute('SELECT MAX(seq) AS s FROM tombstones WHERE deleted_at < ?', [cutoff]);
   const s = r.rows[0]?.s;
-  const stmts = [{ sql: 'DELETE FROM commits WHERE at < ?', args: [nowMs - 7 * 86400000] }];
+  const stmts = [{ sql: 'DELETE FROM commits WHERE at < ?', args: [nowMs - 7 * 86400000] }, { sql: 'DELETE FROM audit_log WHERE at < ?', args: [nowMs - 180 * 86400000] }, { sql: 'DELETE FROM kv WHERE exp IS NOT NULL AND exp < ?', args: [nowMs] }];
   if (s) stmts.push({ sql: 'DELETE FROM tombstones WHERE deleted_at < ?', args: [cutoff] }, { sql: "UPDATE meta SET v = ? WHERE k = 'purged_seq' AND CAST(v AS INTEGER) < ?", args: [String(s), s] });
   await conn.batch(stmts);
 }
@@ -348,3 +384,25 @@ export async function countByParent(conn) {
   const { rows } = await conn.execute('SELECT parent, COUNT(*) AS n FROM docs GROUP BY parent ORDER BY parent');
   return Object.fromEntries(rows.map((r) => [r.parent, r.n]));
 }
+
+// ---------------------------------------------------------------- مساعدات للسيرفر (fn / cron)
+export async function readDoc(conn, path) {
+  const { rows } = await conn.execute('SELECT data, ver FROM docs WHERE path = ?', [path]);
+  return rows[0] ? JSON.parse(rows[0].data) : null;
+}
+/** استعلام بسيط بالمساواة على حقول → [{id, path, data}] */
+export async function findDocs(conn, parent, eq = {}, max = 1000) {
+  const args = [parent]; const where = ['parent = ?'];
+  for (const [f, v] of Object.entries(eq)) { args.push(typeof v === 'boolean' ? (v ? 1 : 0) : v); where.push(`json_extract(data, '${jp(f)}') = ?`); }
+  const { rows } = await conn.execute(`SELECT id, path, data FROM docs WHERE ${where.join(' AND ')} LIMIT ${Number(max) | 0}`, args);
+  return rows.map((r) => ({ id: r.id, path: r.path, data: JSON.parse(r.data) }));
+}
+export async function kvGet(conn, k) {
+  const { rows } = await conn.execute('SELECT v, exp FROM kv WHERE k = ?', [k]);
+  if (!rows[0] || (rows[0].exp && rows[0].exp < Date.now())) return null;
+  return JSON.parse(rows[0].v);
+}
+export async function kvSet(conn, k, v, ttlMs = null) {
+  await conn.execute('INSERT INTO kv (k, v, exp) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp', [k, JSON.stringify(v), ttlMs ? Date.now() + ttlMs : null]);
+}
+export const kvDel = (conn, k) => conn.execute('DELETE FROM kv WHERE k = ?', [k]);

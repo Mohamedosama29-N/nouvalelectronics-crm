@@ -23,6 +23,7 @@ import { hashPassword, verifyPassword } from '../../utils/security';
 import { saveUserToStorage } from '../../utils/userStorage';
 import { requestPasswordReset } from '../../utils/passwordReset';
 import { endSession, loginWithServer, shouldUseLegacyFallback } from '../../utils/authSession';
+import { DB_IS_TURSO } from '../../utils/serverSession';
 import { AUTH_MODE, USE_LOGIN_FUNCTION, authErrorMessage, firebaseEmailLogin, migrateAfterLegacyLogin, sendResetLink } from '../../utils/secureAuth';
 import { workHoursCheck } from '../../utils/permissions';
 
@@ -173,7 +174,7 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
     setLoading(true);
 
     // 🔐 (54) الدخول الآمن (Firebase Auth) — بيشتغل بس لو VITE_AUTH_MODE=firebase
-    if (AUTH_MODE === 'firebase') {
+    if (AUTH_MODE === 'firebase' && !DB_IS_TURSO) {
       try {
         const u = await firebaseEmailLogin(email, pass);
         const wh = workHoursCheck(u);
@@ -204,6 +205,13 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
       // الجلسة. الدخول القديم تحت بيشتغل بس لو الدالة مش منشورة (فترة الانتقال).
       try {
         const userWithId = await loginWithServer(email.trim().toLowerCase(), pass);
+        // 🔑 مواعيد الدخول المسموحة (كانت بتتشيك في الدخول القديم بس)
+        const whs = workHoursCheck(userWithId);
+        if (!whs.ok) {
+          await endSession();
+          const m = `مسموح لك تدخل من ${whs.from} لـ ${whs.to} بس.`;
+          setError(m); showError(m); setLoading(false); return;
+        }
         clearLockState(email);
         if (rememberMe) localStorage.setItem('last_email', email);
         await logUserLogin(userWithId);
@@ -219,7 +227,7 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
           let msg = serverErr?.message || 'فشل تسجيل الدخول';
           if (code === 'functions/unauthenticated') {
             registerFailedAttempt(email);
-            msg = 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+            msg = /كود/.test(serverErr?.message || '') ? serverErr.message : 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
           } else if (code === 'functions/resource-exhausted' || code === 'functions/permission-denied' || code === 'functions/failed-precondition') {
             // الرسالة جاية جاهزة من السيرفر (قفل / حساب موقوف / إيميل مكرر)
           } else if (code === 'functions/unavailable' || code === 'functions/not-found' || code === 'functions/internal') {

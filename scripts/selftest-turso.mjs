@@ -194,7 +194,7 @@ await test('delete-all loop (same as deleteAllDocs in utils/fullBackup.js) empti
 });
 
 await test('auth required when not disabled', async () => {
-  const r = await handleDbRequest({ op: 'ping' }, null, { ...env, TURSO_API_AUTH: '', FIREBASE_PROJECT_ID: 'p' });
+  const r = await handleDbRequest({ op: 'get', paths: ['inventory/x'] }, null, { ...env, TURSO_API_AUTH: '' });
   assert.equal(r.status, 401);
 });
 

@@ -11,6 +11,8 @@ import { toDate } from '../../utils/liveStats';
 import { quotaStatus } from '../../utils/quotaGuard';
 import { deviceUsage, FREE_LIMITS, flushUsage, onUsage, quotaDay, readUsageToday, usageLevel } from '../../utils/readMeter';
 import { resetTicketPools } from '../../ai/ticketPool';
+import { DB_IS_TURSO } from '../../utils/serverSession';
+import { ServerBackupsCard, TursoLoginTab } from './ServerSecurity';
 
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const inp = 'border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500';
@@ -278,7 +280,8 @@ const TABS = [
   ['backup', 'النسخ الاحتياطي', <HardDriveDownload size={14} key="i" />],
   ['audit', 'سجل التعديلات والتراجع', <History size={14} key="i" />],
   ['login', 'الدخول الآمن', <KeyRound size={14} key="i" />],
-  ['usage', 'استهلاك الخطة المجانية', <Gauge size={14} key="i" />],
+  // على Turso مفيش حد قراءات يومي، فشاشة الاستهلاك مالهاش لازمة
+  ...(DB_IS_TURSO ? [] : [['usage', 'استهلاك الخطة المجانية', <Gauge size={14} key="i" />]]),
 ];
 
 // 🛡️ الأمان والنسخ الاحتياطي
@@ -292,9 +295,10 @@ export function SecurityCenter({ appUser, systemSettings }) {
           {TABS.map(([id, label, icon]) => <button key={id} type="button" onClick={() => setTab(id)} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold ${tab === id ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>{icon} {label}</button>)}
         </div>
       </div>
+      {tab === 'backup' && DB_IS_TURSO && appUser?.role === 'admin' && <ServerBackupsCard />}
       {tab === 'backup' && <BackupTab appUser={appUser} systemSettings={systemSettings} />}
       {tab === 'audit' && <AuditTab appUser={appUser} />}
-      {tab === 'login' && <SecureLoginTab />}
+      {tab === 'login' && (DB_IS_TURSO ? <TursoLoginTab appUser={appUser} /> : <SecureLoginTab />)}
       {tab === 'usage' && <UsageTab appUser={appUser} />}
     </section>
   );
