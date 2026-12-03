@@ -66,8 +66,18 @@ import { onNavigate } from './utils/appEvents';
 // (code-split) لما المستخدم يفتحها فعليًا لأول مرة، فحجم أول تحميل للتطبيق
 // بيقل بشكل كبير، وده بيقلل الوقت اللي بياخده فتح النظام خصوصًا على نت بطيء
 // أو لما عدد كبير من المستخدمين يفتحوا النظام في نفس الوقت.
+// 🔄 بعد كل نشر جديد أسماء ملفات الشاشات بتتغير، فلو الصفحة كانت مفتوحة من قبل النشر
+// فتح شاشة جديدة كان بيطلّع صفحة بيضا (404) لحد ما تعمل ريفريش. دلوقتي بتعمل ريفريش لوحدها مرة واحدة.
+const reloadOnStaleChunk = (err) => {
+  const stale = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i.test(String(err?.message || err));
+  if (stale) {
+    let last = 0; try { last = Number(sessionStorage.getItem('erp_chunk_reload') || 0); } catch { /* */ }
+    if (Date.now() - last > 30000) { try { sessionStorage.setItem('erp_chunk_reload', String(Date.now())); } catch { /* */ } window.location.reload(); return new Promise(() => {}); }
+  }
+  throw err;
+};
 const lazyPage = (loader, exportName) =>
-  React.lazy(() => loader().then((m) => ({ default: m[exportName] })));
+  React.lazy(() => loader().then((m) => ({ default: m[exportName] })).catch(reloadOnStaleChunk));
 
 const DashboardView = lazyPage(() => import('./components/dashboard/DashboardView'), 'DashboardView');
 const InventoryManager = lazyPage(() => import('./components/inventory/InventoryManager'), 'InventoryManager');
@@ -100,9 +110,9 @@ const NotificationBell = lazyPage(() => import('./components/ai/NotificationBell
 const EnhancedWarehouseManager = lazyPage(() => import('./components/warehouses/EnhancedWarehouseManager'), 'EnhancedWarehouseManager');
 const EnhancedUserManagement = lazyPage(() => import('./components/users/EnhancedUserManagement'), 'EnhancedUserManagement');
 const EmployeeProfileView = lazyPage(() => import('./components/users/EmployeeProfileView'), 'EmployeeProfileView');
-const PublicRatingPage = React.lazy(() => import('./components/tickets/PublicRatingPage'));
-const PublicBookingPage = React.lazy(() => import('./components/tickets/PublicBookingPage'));
-const PublicTrackPage = React.lazy(() => import('./components/tickets/PublicTrackPage'));
+const PublicRatingPage = React.lazy(() => import('./components/tickets/PublicRatingPage').catch(reloadOnStaleChunk));
+const PublicBookingPage = React.lazy(() => import('./components/tickets/PublicBookingPage').catch(reloadOnStaleChunk));
+const PublicTrackPage = React.lazy(() => import('./components/tickets/PublicTrackPage').catch(reloadOnStaleChunk));
 const ResetPasswordScreen = lazyPage(() => import('./components/auth/ResetPasswordScreen'), 'ResetPasswordScreen');
 
 function PageLoadingFallback() {
