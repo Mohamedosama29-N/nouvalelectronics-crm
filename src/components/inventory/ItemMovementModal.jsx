@@ -54,7 +54,7 @@ export function ItemMovementModal({ item, warehouseMap, onClose }) {
           const t = d.data();
           if (t.warehouseId && t.warehouseId !== wh) return;
           const list = Array.isArray(t.items) && t.items.length ? t.items : [];
-          const hit = list.filter(i => !i.isService && matches(i));
+          const hit = list.filter(i => !i.isService && !i.noStock && matches(i)); // قطع التذكرة (noStock) بتظهر كـ«صرف على تذكرة» مش بيع تاني
           const qty = hit.reduce((s, i) => s + (Number(i.quantity) || 0), 0);
           if (!qty) return;
           const isReturn = t.type === 'return';

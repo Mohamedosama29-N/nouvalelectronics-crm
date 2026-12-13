@@ -42,3 +42,13 @@ describe('resolveProductCode', () => {
     expect((await resolveProductCode('أي كلام', 'main', { linkedSerial: '4403A' })).item?.id).toBe('a');
   });
 });
+
+describe('description + short serial (user report: "غطاء الغلاية -920")', () => {
+  it('links the item whose serial is 920 and whose name fits the description', async () => {
+    INV.push({ id: 'k', name: 'غطاء غلاية', serialNumber: '920', quantity: 4, warehouseId: 'main', searchTokens: ['غطاء', 'غلاية', '920'] });
+    INV.push({ id: 'z', name: 'موتور خلاط', serialNumber: '920', quantity: 1, warehouseId: 'b9', searchTokens: ['موتور', '920'] });
+    const r = await resolveProductCode('غطاء الغلاية -920', 'main');
+    expect(r.status).toBe('exact');
+    expect(r.item.id).toBe('k');
+  });
+});

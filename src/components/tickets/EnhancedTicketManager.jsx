@@ -48,6 +48,7 @@ import { buildQueryTokens, buildSearchTokens, normalizePhone, normalizeSearch } 
 import { getNextTicketNumber, getTicketSLAInfo } from '../../utils/ticketHelpers';
 import { describeMatchResult } from '../../utils/productCodeMatch';
 import { resolveProductCode } from '../../utils/productCodeLookup';
+import { searchInventory } from '../../utils/inventorySearch';
 import { TicketAIPanel } from '../ai/TicketAIPanel';
 import { TicketIntakeAssist } from '../ai/TicketIntakeAssist';
 import { TicketPhotoReader } from '../ai/TicketPhotoReader';
@@ -418,17 +419,12 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
     if (!term) return;
     setSearchingSpareParts(true);
     try {
-      const tokens = buildQueryTokens(term);
       // 🔗 القطعة بتتخصم من المخزن اللي اتاخدت منه، فالفرع يدوّر في مخزنه بس (المدير والمخزن الرئيسي يشوفوا الكل)
       const seeAllStock = appUser.role === 'admin' || appUser.role === 'main_warehouse_manager';
-      const snap = await getDocs(query(
-        collection(db, 'inventory'),
-        ...(seeAllStock ? [] : [where('warehouseId', '==', appUser.assignedWarehouseId || 'main')]),
-        where('isDeleted', '==', false),
-        where('searchTokens', 'array-contains-any', tokens.length ? tokens : [term]),
-        limit(10)
-      ));
-      setSparePartResults(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      // 🛠️ نفس بحث نقطة البيع: سيريال مطابق + أي جزء من الاسم/السيريال (utils/inventorySearch)
+      const { items } = await searchInventory(sparePartSearch, { warehouseId: seeAllStock ? '' : (appUser.assignedWarehouseId || 'main'), max: 30 });
+      setSparePartResults(items);
+      if (!items.length) showInfo('مفيش قطعة بالاسم/الكود ده في المخزن' + (seeAllStock ? '' : ' بتاعك'));
     } catch {
       showError('فشل البحث عن قطع الغيار');
     }
@@ -1629,7 +1625,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
         // 🛠️ FIX: كان بيسقط id/serialNumber هنا، يعني حتى لو القطعة كانت
         // مرتبطة بصنف حقيقي في المخزون، الوصلة كانت بتتقطع قبل ما توصل
         // نقطة البيع، فمستحيل كان يتحدد إنها فعلاً من المخزون ولا مضافة يدويًا.
-        items: ticket.spareParts?.map(p => ({ id: p.id, serialNumber: p.serialNumber, name: p.name, price: p.price, quantity: p.quantity, stockDeducted: !!p.stockDeducted })) || [],
+        items: ticket.spareParts?.map(p => ({ id: p.id, serialNumber: p.serialNumber, name: p.name, price: p.price, quantity: p.quantity, stockDeducted: !!p.stockDeducted, ...(p.warrantyMonths !== undefined ? { warrantyMonths: p.warrantyMonths } : {}), ...(p.cost !== undefined ? { cost: p.cost } : {}) })) || [],
         totalCost: ticket.totalCost || 0
       });
     } else {

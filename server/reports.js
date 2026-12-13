@@ -161,7 +161,12 @@ const SEARCH_FIELDS = { inventory: ['name', 'serialNumber', 'category', 'locatio
 export async function search(c, { coll, text, limit = 50, warehouseId = '', includeDeleted = false } = {}) {
   const fields = SEARCH_FIELDS[coll];
   if (!fields) return [];
-  const words = normAr(text).split(' ').filter(Boolean).slice(0, 6);
+  // 🛠️ "الغلاية" مكانتش بتلاقي "غطاء غلاية"، و"-920" مكانتش بتلاقي سيريال 920:
+  // بنشيل "ال" من أول الكلمة والعلامات من أطرافها (البحث substring فـ"غلايه" بتلاقي الاتنين)
+  const words = [...new Set(normAr(text).split(/[\s,()+]+/)
+    .map((w) => w.replace(/^[-_./]+|[-_./]+$/g, ''))
+    .map((w) => (w.length > 3 && w.startsWith('ال') ? w.slice(2) : w))
+    .filter(Boolean))].slice(0, 6);
   if (!words.length) return [];
   const hay = sqlNorm(`${fields.map((f) => `COALESCE(${J(f)}, '')`).join(" || ' ' || ")} || ' ' || COALESCE((SELECT group_concat(value, ' ') FROM json_each(data, '$.tags')), '')`);
   const args = [coll];

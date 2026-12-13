@@ -1,6 +1,6 @@
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import { searchInventory } from './inventorySearch';
 import { db } from '../firebase/config';
-import { buildQueryTokens, normalizeSearch } from './search';
 import { classifyTextMatches, codeLikeTokens, containsAllWords, descriptiveWords, pickBestStock, serialQueryValues } from './productCodeMatch';
 
 const toItem = (d) => ({ id: d.id, ...d.data() });
@@ -64,24 +64,22 @@ export async function resolveProductCode(productCode, myWarehouse = 'main', { ow
     if (all.length) {
       const desc = descriptiveWords(raw);
       // لو الكود فيه وصف (زي "فرشة كبيرة")، لازم اسم الصنف يكون فيه الوصف ده، وإلا مش هنربط لوحدنا
-      const fits = desc.length ? all.filter((d) => containsAllWords(d.name, desc.join(' '))) : all;
-      if (hits.length === 1 && fits.length === all.length) return decide(all);
-      const pool = fits.length ? fits : all;
+      if (desc.length) {
+        // 🛠️ ممكن نفس السيريال (مثلاً 920) يبقى لصنفين مختلفين — الوصف هو اللي بيحدد مين فيهم
+        const fits = all.filter((d) => containsAllWords(d.name, desc.join(' ')));
+        if (fits.length && new Set(fits.map((d) => String(d.serialNumber))).size === 1) return decide(fits);
+        const pool = fits.length ? fits : all;
+        return { status: 'ambiguous', item: null, candidates: mine(pool).length ? mine(pool) : pool };
+      }
+      if (hits.length === 1) return decide(all);
+      const pool = all;
       return { status: 'ambiguous', item: null, candidates: mine(pool).length ? mine(pool) : pool };
     }
   }
   if (!raw) return { status: 'none', item: null, candidates: [] };
-  // 2) تطابق نصي (اسم/سيريال) على نتايج بحث الـ tokens
-  const term = normalizeSearch(raw);
-  const tokens = buildQueryTokens(term);
-  const LIMIT = 30;
-  const snap = await getDocs(query(
-    collection(db, 'inventory'),
-    where('searchTokens', 'array-contains-any', (tokens.length ? tokens : [term]).slice(0, 30)),
-    limit(LIMIT)
-  ));
-  const all = snap.docs.map(toItem).filter(alive);
-  const truncated = snap.size >= LIMIT;
+  // 2) تطابق نصي (اسم + سيريال) — نفس بحث قطع الغيار (أي جزء من الكلمة على السيرفر)
+  // 🛠️ قبل كده كان بـ searchTokens ولحد 30 نتيجة بس، فأصناف موجودة مكانتش بتتلاقي
+  const { items: all, truncated } = await searchInventory(raw, { max: 100 });
   if (!ownOnly) return classifyTextMatches(all, raw, { truncated, myWarehouse });
   const res = classifyTextMatches(mine(all), raw, { truncated, myWarehouse });
   if (res.status !== 'none') return res;

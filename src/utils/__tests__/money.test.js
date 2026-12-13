@@ -80,8 +80,10 @@ describe('product code matching is strict', () => {
     expect(containsAllWords('موتور 4403', '4403')).toBe(true);
     expect(containsAllWords('فرشة كبيرة 4403A', 'الفرشة الكبيرة')).toBe(true);
   });
-  it('short fragments are no longer tried as serials', () => {
-    expect(codeLikeTokens('فرشة 220 كبيرة -4403A')).toEqual(['4403A']);
+  it('short fragments only count when the code has a description', () => {
+    expect(codeLikeTokens('4403A 2024')).toEqual(['4403A', '2024']);
+    expect(codeLikeTokens('-220 MX')).toEqual([]);
+    expect(codeLikeTokens('غطاء الغلاية -920')).toEqual(['920']);
   });
   it('descriptive words are extracted for name verification', () => {
     expect(descriptiveWords('الفرشة كبيرة -4403A')).toEqual(['فرشه', 'كبيره']);

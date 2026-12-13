@@ -44,8 +44,11 @@ export const serialQueryValues = (raw) => {
 export const codeLikeTokens = (raw) => {
   const r = String(raw ?? '').trim();
   const found = r.match(/[A-Za-z0-9][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*|\d[A-Za-z0-9._/-]*/g) || [];
-  // 🛠️ أجزاء قصيرة زي "220" أو "1.5" كانت بتطابق سيريال صنف تاني خالص
-  return [...new Set(found)].filter((t) => t.length >= 4 && t !== r);
+  // أجزاء قصيرة زي "220" كانت بتطابق سيريال صنف تاني خالص، فالحد الأدنى 4 حروف…
+  // 🛠️ …إلا لو الكود فيه وصف ("غطاء الغلاية -920"): ساعتها سيريال 3 أرقام مقبول، لأن اسم الصنف
+  // لازم يطابق الوصف قبل الربط (resolveProductCode) — قبل كده الكود ده مكانش بيتربط خالص.
+  const min = descriptiveWords(r).length ? 3 : 4;
+  return [...new Set(found.map((t) => t.replace(/^[-_./]+|[-_./]+$/g, '')))].filter((t) => t.length >= min && t !== r);
 };
 
 // اختيار أنسب نسخة من نفس الصنف (نفس السيريال) عبر المخازن:
@@ -86,8 +89,11 @@ export const classifyTextMatches = (candidates, rawCode, { truncated = false, my
   if (exact.length === 1) return { status: 'exact', item: pickBestStock(exact[0], myWarehouse), candidates: [] };
   if (exact.length > 1) return { status: 'ambiguous', item: null, candidates: exact.map((g) => g[0]) };
 
-  if (term.length >= 4) {
-    const containing = groupBySerial(candidates.filter((d) => has(d.name) || has(d.serialNumber)));
+  if (term.length >= 3) {
+    // 🛠️ الكلمات بتتدوّر في الاسم والسيريال مع بعض: "غطاء الغلاية 920" = اسم "غطاء غلاية" + سيريال 920
+    const containing = groupBySerial(candidates.filter((d) => has(`${d.name || ''} ${d.serialNumber ?? ''}`)));
+    // لو الكود فيه رقم وكل كلماته (والرقم) طابقت كلمات كاملة في صنف واحد بس → ده تطابق مؤكد
+    if (containing.length === 1 && !truncated && /\d/.test(term)) return { status: 'exact', item: pickBestStock(containing[0], myWarehouse), candidates: [] };
     if (containing.length === 1 && !truncated) return { status: 'unique', item: pickBestStock(containing[0], myWarehouse), candidates: [] };
     if (containing.length >= 1) return { status: 'ambiguous', item: null, candidates: containing.map((g) => g[0]) };
   }

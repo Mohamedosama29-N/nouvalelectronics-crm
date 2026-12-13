@@ -717,7 +717,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                                       <td className="p-3 text-center font-black text-emerald-600 dark:text-emerald-400">{item.price * item.quantity} ج</td>
                                       <td className="p-3 text-center">
                                         <button 
-                                          onClick={() => setCart(cart.filter(i => i.serialNumber !== item.serialNumber))} 
+                                          onClick={() => setCart(cart.filter(i => i !== item))} 
                                           className="text-rose-500 p-1.5 bg-rose-50 dark:bg-rose-900/30 rounded hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
                                         >
                                           <Trash2 size={16}/>

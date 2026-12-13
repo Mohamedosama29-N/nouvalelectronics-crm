@@ -102,13 +102,20 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
 
       for (let idx = 0; idx < rawItems.length; idx++) {
         const item = rawItems[idx];
+        // 🛠️ القطع اللي اتخصمت على التذكرة كانت بتدخل السلة كـ"خدمة": فمكانش جنبها اختيار «ضمان»،
+        // ومكانتش بتتخصم ولا بيتعمل لها ضمان. دلوقتي قطعة عادية بس من غير خصم مخزون تاني (noStock).
         const fallbackServiceItem = {
           id: `ticket-item-${prefillFromTicket.ticketId}-${idx}`,
+          inventoryId: item.id || null,
           name: item.name,
           price: Number(item.price) || 0,
           quantity: Number(item.quantity) || 1,
-          serialNumber: '-',
-          isService: true,
+          serialNumber: item.serialNumber || '-',
+          ...(item.warrantyMonths !== undefined ? { warrantyMonths: item.warrantyMonths } : {}),
+          ...(item.cost !== undefined ? { cost: item.cost } : {}),
+          isService: false,
+          noStock: true,
+          fromTicket: true,
           underWarranty: false
         };
 
@@ -146,6 +153,7 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
             quantity: finalQty,
             stockAtAdd: availableQty,
             serialNumber: invData.serialNumber || item.serialNumber || '-',
+            fromTicket: true,
             isService: false,
             underWarranty: false
           });
@@ -393,8 +401,10 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
   // ==========================================================================
   // 🗑️ إزالة من السلة
   // ==========================================================================
+  // 🛠️ كان بيشيل كل السطور اللي ليها نفس السيريال — وكل قطع التذكرة سيريالها "-"،
+  // فحذف قطعة واحدة كان بيمسح الباقي معاها. دلوقتي بيشيل السطر ده بس.
   const handleRemoveFromCart = (item) => {
-    setCart(cart.filter(i => i.serialNumber !== item.serialNumber));
+    setCart(cart.filter(i => i !== item));
   };
 
   // ==========================================================================
@@ -608,7 +618,7 @@ const handleCheckout = async () => {
       invId = `OFF-${String(appUser.assignedWarehouseId || 'main').slice(0, 4).toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
       const ob = writeBatch(db);
       const qty = new Map();
-      itemsToProcess.forEach((it) => { if (!it.isService) qty.set(it.id, (qty.get(it.id) || 0) + (Number(it.quantity) || 0)); });
+      itemsToProcess.forEach((it) => { if (!it.isService && !it.noStock) qty.set(it.id, (qty.get(it.id) || 0) + (Number(it.quantity) || 0)); });
       // 🛠️ البيع من غير نت كان بيخصم من غير أي تحقق، فنفس القطعة ممكن تتباع أكتر من الموجود
       // (والرصيد يطلع بالسالب لما النت يرجع). دلوقتي: آخر رصيد شوفناه للصنف ناقص اللي اتباع منه
       // من غير نت على الجهاز ده لحد دلوقتي — ولو مش كفاية البيع بيقف.
@@ -636,7 +646,7 @@ const handleCheckout = async () => {
       // بيتخصم مرة واحدة بس والتحقق من الكمية المتاحة كان لكل سطر لوحده. دلوقتي بنجمع الكميات لكل صنف.
       const stockLines = new Map();
       for (const item of itemsToProcess) {
-        if (item.isService) continue;
+        if (item.isService || item.noStock) continue;
         const line = stockLines.get(item.id) || { ref: doc(db, 'inventory', item.id), name: item.name, qty: 0 };
         line.qty += Number(item.quantity) || 0;
         stockLines.set(item.id, line);
@@ -1055,7 +1065,7 @@ const handleCheckout = async () => {
                   <div key={idx} className="anim-slide-in flex items-center justify-between gap-3 p-4 hover:bg-slate-50 dark:hover:bg-slate-900/40 transition-colors">
                     <div className="flex items-center gap-3 flex-1 min-w-0">
                       <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${item.isService ? 'bg-violet-50 dark:bg-violet-900/30 text-violet-500' : 'bg-teal-50 dark:bg-teal-900/30 text-teal-500'}`}>
-                        {item.isService ? <LinkIcon size={16}/> : <Receipt size={16}/>}
+                        {(item.isService || item.fromTicket) ? <LinkIcon size={16}/> : <Receipt size={16}/>}
                       </div>
                       <div className="min-w-0">
                         <p className="font-bold text-slate-800 dark:text-white text-sm truncate">{item.name}</p>
