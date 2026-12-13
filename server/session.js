@@ -1,7 +1,7 @@
 // 🔐 جلسات الدخول بتاعة السيستم (بدل الدخول المجهول بتاع Firebase).
 // بعد ما الموظف يدخل بالإيميل والباسورد، السيرفر بيدّيله «تذكرة» موقّعة فيها رقمه.
 // كل طلب للداتا بيز لازم يكون معاه التذكرة دي، والسيرفر بيعرف منها مين الموظف وصلاحياته.
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 export const SESSION_HOURS = 24;
 
@@ -36,18 +36,32 @@ export function verifySession(token, env) {
   } catch { return null; }
 }
 
-// ------------------------------------------------------------ الباسورد (نفس طريقة السيستم القديمة)
+// ------------------------------------------------------------ الباسورد
+// 🛡️ قبل كده: SHA-256 + نص ثابت — لو قاعدة البيانات اتسربت، الباسوردات تتكسر بسرعة على أي كارت شاشة.
+// دلوقتي: scrypt (بطيء عن قصد) بملح عشوائي لكل موظف، فوق نفس تجزئة SHA القديمة (s2$salt$hash).
+// ده بيخلّي التحويل ممكن من غير الباسورد الأصلي: أي تجزئة قديمة بتتلف بـ scrypt على طول (wrapLegacyHash).
 const PEPPER = 'nouval-erp-pw-v1::';
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
-export const hashPassword = (plain) => sha256(PEPPER + String(plain));
-const isHashed = (v) => /^[a-f0-9]{64}$/i.test(String(v || ''));
+const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const preHash = (plain) => sha256(PEPPER + String(plain));
+const s2 = (shaHex, salt = randomBytes(16).toString('hex')) => `s2$${salt}$${scryptSync(String(shaHex).toLowerCase(), salt, 32, SCRYPT).toString('hex')}`;
+export const isLegacyHash = (v) => /^[a-f0-9]{64}$/i.test(String(v || ''));
+export const isStrongHash = (v) => /^s2\$[a-f0-9]{32}\$[a-f0-9]{64}$/.test(String(v || ''));
+export const hashPassword = (plain) => s2(preHash(plain));
+/** تجزئة SHA قديمة (من المتصفح أو من قبل التحديث) → scrypt، من غير ما نحتاج الباسورد */
+export const wrapLegacyHash = (shaHex) => s2(shaHex);
 export const safeEqual = (a, b) => {
   const ba = Buffer.from(String(a)); const bb = Buffer.from(String(b));
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 };
 export function verifyPassword(plain, stored) {
-  if (isHashed(stored)) return { valid: safeEqual(hashPassword(plain), String(stored).toLowerCase()), upgraded: false };
-  const valid = !!stored && safeEqual(String(stored), String(plain));
+  const st = String(stored || '');
+  if (isStrongHash(st)) {
+    const [, salt, h] = st.split('$');
+    return { valid: safeEqual(s2(preHash(plain), salt).split('$')[2], h), upgraded: false };
+  }
+  if (isLegacyHash(st)) { const valid = safeEqual(preHash(plain), st.toLowerCase()); return { valid, upgraded: valid }; }
+  const valid = !!st && safeEqual(st, String(plain));
   return { valid, upgraded: valid };
 }
 

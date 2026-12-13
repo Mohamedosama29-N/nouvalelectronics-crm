@@ -6,7 +6,7 @@ import { Truck, ClipboardCheck, Wallet, FileText, TrendingUp, Barcode, Loader2, 
 import { db } from '../../firebase/config';
 import { PO_STATUS, applyReceipt, countDiffs, countSummary, customerStatement, marginReport, poPaid, poReceivedValue, poTotal, shiftExpected, supplierBalances, weightedAvgCost } from '../../ai/accounts';
 import { buildLabelsHtml, buildStatementHtml, LABEL_SIZES, openPrintWindow } from '../../utils/printDocs';
-import { buildInventorySearchTokens, normalizePhone, normalizeSearch, normalizeSerial } from '../../utils/search';
+import { buildInventorySearchTokens, normalizePhone, normalizeSearch, normalizeSerial, phoneVariants } from '../../utils/search';
 import { showConfirm, showError, showSuccess } from '../../utils/alerts';
 import { exportToExcel } from '../../utils/exportUtils';
 import { useIntent } from '../../hooks/useIntent';
@@ -148,7 +148,7 @@ function SuppliersTab({ appUser, warehouses, draft, onDraftUsed, onLabels }) {
           } else {
             const ref = doc(collection(db, 'inventory'));
             const serial = normalizeSerial(m.item.serialNumber);
-            tx.set(ref, { serialNumber: serial, name: m.item.name, price: 0, quantity: m.qty, minStock: 2, category: 'عام', location: '', tags: [], notes: `اتضاف من ${current.poNumber}`, warehouseId: current.warehouseId, cost, avgCost: cost, searchKey: normalizeSearch(`${m.item.name} ${serial} عام`), searchTokens: buildInventorySearchTokens(m.item.name, serial, 'عام'), createdAt: serverTimestamp(), isDeleted: false });
+            tx.set(ref, { serialNumber: serial, name: m.item.name, price: Number(m.item.salePrice ?? m.item.price) || 0, ...(Number(m.item.salePrice ?? m.item.price) > 0 ? {} : { needsPrice: true }), quantity: m.qty, minStock: 2, category: 'عام', location: '', tags: [], notes: `اتضاف من ${current.poNumber}`, warehouseId: current.warehouseId, cost, avgCost: cost, searchKey: normalizeSearch(`${m.item.name} ${serial} عام`), searchTokens: buildInventorySearchTokens(m.item.name, serial, 'عام'), createdAt: serverTimestamp(), isDeleted: false });
           }
         });
         tx.update(poRef, { items: again.items, status: again.status, updatedAt: serverTimestamp(), log: arrayUnion({ status: again.status, at: new Date().toISOString(), by: me(appUser), received: again.moves.map((m) => ({ serial: m.item.serialNumber, qty: m.qty })) }) });
@@ -423,7 +423,21 @@ function CountTab({ appUser, warehouses }) {
 const loadShiftTxs = async (shift) => {
   const from = toDate(shift.openedAt) || new Date();
   // 📉 من المرايا المحلية
-  return (await transactionsBetween(from, null, { max: 20000 })).reverse();
+  const sales = (await transactionsBetween(from, null, { max: 20000 })).reverse();
+  // 🆕 + الفواتير القديمة اللي اتحصّل عليها قسط جوه الوردية (عشان الكاش يدخل الخزنة)
+  let paid = [];
+  try {
+    const s = await getDocs(query(collection(db, 'transactions'), where('lastPaymentAt', '>=', from), limit(2000)));
+    paid = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (e) { console.warn('shift installments', e); }
+  const ids = new Set(sales.map((t) => t.id));
+  // 🆕 دفعات التذاكر (فلوس صيانة اتقبضت في الوردية) — قبل كده مكانتش بتدخل الكاش المتوقع خالص
+  let ticketPays = [];
+  try {
+    const s2 = await getDocs(query(collection(db, 'tickets'), where('lastPaymentAt', '>=', from), limit(2000)));
+    ticketPays = s2.docs.map((d) => ({ id: `ticket:${d.id}`, paymentHistory: d.data().paymentHistory || [], operator: d.data().createdByName || '' }));
+  } catch (e) { console.warn('shift ticket payments', e); }
+  return [...sales, ...paid.filter((t) => !ids.has(t.id)), ...ticketPays];
 };
 
 function ShiftTab({ appUser }) {
@@ -531,8 +545,8 @@ function StatementTab({ systemSettings, preset }) {
     try {
       const [c, s, t] = await Promise.all([
         getDocs(query(collection(db, 'customers'), where('phone', '==', p), limit(1))),
-        getDocs(query(collection(db, 'transactions'), where('phone', '==', p), limit(500))),
-        getDocs(query(collection(db, 'tickets'), where('customerPhone', '==', p), limit(300))),
+        getDocs(query(collection(db, 'transactions'), where('phone', 'in', phoneVariants(p)), limit(500))),
+        getDocs(query(collection(db, 'tickets'), where('customerPhone', 'in', phoneVariants(p)), limit(300))),
       ]);
       const sales = s.docs.map((d) => d.data()); const tickets = t.docs.map((d) => d.data()).filter((x) => !x.isDeleted);
       setData({ phone: p, name: c.docs[0]?.data().name || tickets[0]?.customerName || sales[0]?.customerName || '', sales, tickets });

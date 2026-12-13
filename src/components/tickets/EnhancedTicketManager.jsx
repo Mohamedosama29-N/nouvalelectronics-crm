@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import {
-  collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, onSnapshot, increment, limit, writeBatch, startAfter
-} from 'firebase/firestore';
+import { collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, onSnapshot, increment, limit, writeBatch, startAfter, runTransaction } from 'firebase/firestore';
 import {
   Package,
   Users,
@@ -38,7 +36,7 @@ import { EGYPT_GOVERNORATES } from '../../constants/misc';
 import { TICKET_STATUSES, TICKET_TERMINAL_STATUSES } from '../../constants/tickets';
 import { SignatureModal } from '../common/SignaturePad';
 import { db } from '../../firebase/config';
-import { hasPerm } from '../../utils/permissions';
+import { hasPerm, requirePerm } from '../../utils/permissions';
 import { ensureRatingDoc } from '../../utils/ticketRating';
 import { recordAudit } from '../../utils/audit';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -160,6 +158,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
   // تتحفظ أصلًا) - بتتضاف فعليًا لما التذكرة تتحفظ، بدل ما تنتظر لحد ما
   // تفتح التذكرة تاني بعد الحفظ.
   const [newTicketSpareParts, setNewTicketSpareParts] = useState([]);
+  const linkSeqRef = useRef(0); // آخر طلب ربط كود منتج (عشان نتجاهل النتايج القديمة)
 
   const [newTicket, setNewTicket] = useState({
     customerId: '', customerName: '', customerPhone: '', secondPhone: '', landline: '',
@@ -381,21 +380,32 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
         mainFaultDescription: mainFault?.description || '',
         subFaultCode: selected.code,
         subFaultDescription: selected.description,
-        productCode: selected.productCode || prev.productCode,
+        productCode: selected.productCode || '',
+        productId: editSelectedProductId || '',
+        modelId: editSelectedModelId || '',
+        mainFaultId: editSelectedMainFaultId || '',
+        subFaultId,
         issue: `${selected.code} - ${selected.description}`
       }));
 
       // 🆕 نفس ربط قطعة الغيار التلقائي، بس هنا بنكتبها مباشرة على
       // التذكرة الموجودة فعلاً (زي أي إضافة قطعة غيار تانية وقت التعديل)
-      if (selected.productCode && editingTicket?.id) {
-        const res = await lookupInventoryByProductCode(selected.productCode);
+      if ((selected.productCode || selected.linkedSerial) && editingTicket?.id) {
+        const res = await lookupInventoryByProductCode(selected.productCode, selected.linkedSerial);
         if (res.item) {
+          // 🛠️ في التعديل القطعة كانت بتتضاف وتتخصم من المخزن أول ما تختار الكود — حتى لو كنت بتجرّب
+          // أكواد أو اخترت كود غلط وغيّرته (القطعة الغلط تفضل على التذكرة). دلوقتي بنسأل الأول.
+          const ok = await showConfirm(
+            'ربط قطعة الغيار',
+            `كود العطل ${selected.code} مربوط بالقطعة:\n«${res.item.name}» — سيريال ${res.item.serialNumber || '-'} — ${res.item.price} ج\n\nتتضاف للتذكرة وتتخصم من المخزن؟`
+          );
+          if (!ok) return;
           // skipIfExists: بيقرأ التذكرة من القاعدة وقت الإضافة (مش من نسخة قديمة في الشاشة)
           // فمفيش تكرار لو الكود اتختار مرتين أو اتضغط بسرعة
           const added = await handleAddSparePart(editingTicket.id, res.item, { skipIfExists: true });
           if (added) showInfo(`تم ربط قطعة الغيار "${res.item.name}" تلقائيًا بكود العطل ده`);
         } else {
-          showInfo(describeMatchResult(res, selected.productCode));
+          showLinkCandidates(res, selected.productCode);
         }
       }
     }
@@ -436,9 +446,31 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
     if (!ticket.mainFaultCode) return;
 
     try {
-      const mainSnap = await getDocs(query(collection(db, 'mainFaultCodes'), where('code', '==', ticket.mainFaultCode)));
-      if (mainSnap.empty) return;
-      const mainDoc = mainSnap.docs[0];
+      // 🛠️ كود العطل الرئيسي بيتكرر في أكتر من موديل (مثلاً E01 في الغسالة والتكييف)، وكان بياخد
+      // أول واحد يلاقيه — فالتعديل يفتح على موديل/منتج تاني وقطعة الغيار تتربط من منتج مختلف خالص.
+      // دلوقتي: المعرّف المحفوظ في التذكرة أولاً، وإلا الكود اللي موديله نفس موديل الجهاز في التذكرة.
+      let mainDoc = null;
+      if (ticket.mainFaultId) {
+        const s1 = await getDocs(query(collection(db, 'mainFaultCodes'), where('__name__', '==', ticket.mainFaultId)));
+        if (!s1.empty) mainDoc = s1.docs[0];
+      }
+      if (!mainDoc) {
+        const mainSnap = await getDocs(query(collection(db, 'mainFaultCodes'), where('code', '==', ticket.mainFaultCode)));
+        if (mainSnap.empty) return;
+        if (mainSnap.size === 1) mainDoc = mainSnap.docs[0];
+        else {
+          const modelIds = [...new Set(mainSnap.docs.map((d) => d.data().modelId).filter(Boolean))].slice(0, 30);
+          const ms = modelIds.length ? await getDocs(query(collection(db, 'models'), where('__name__', 'in', modelIds))) : { docs: [] };
+          const want = normalizeSearch(ticket.deviceModel || '');
+          const modelMatch = ms.docs.find((m) => want && normalizeSearch(m.data().name || '') === want);
+          if (ticket.modelId || modelMatch) {
+            const mid = ticket.modelId || modelMatch.id;
+            mainDoc = mainSnap.docs.find((d) => d.data().modelId === mid) || null;
+          }
+          // مش عارفين أنهي موديل → نسيب الاختيار للموظف بدل ما نفتح على موديل غلط
+          if (!mainDoc) return;
+        }
+      }
       const modelId = mainDoc.data().modelId;
       if (!modelId) return;
 
@@ -450,12 +482,15 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       setEditSelectedMainFaultId(mainDoc.id);
 
       if (ticket.subFaultCode) {
-        const subSnap = await getDocs(query(
-          collection(db, 'subFaultCodes'),
-          where('mainFaultId', '==', mainDoc.id),
-          where('code', '==', ticket.subFaultCode)
-        ));
-        if (!subSnap.empty) setEditSelectedSubFaultId(subSnap.docs[0].id);
+        if (ticket.subFaultId) setEditSelectedSubFaultId(ticket.subFaultId);
+        else {
+          const subSnap = await getDocs(query(
+            collection(db, 'subFaultCodes'),
+            where('mainFaultId', '==', mainDoc.id),
+            where('code', '==', ticket.subFaultCode)
+          ));
+          if (subSnap.size === 1) setEditSelectedSubFaultId(subSnap.docs[0].id);
+        }
       }
     } catch (error) {
       // مش مشكلة كبيرة لو فشلت الاسترجاع التلقائي - المستخدم يقدر يختار يدوي
@@ -466,15 +501,31 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
   // 🆕 كود المنتج المرتبط بكود العطل (لو موجود) بيتراجع تلقائيًا في
   // المخزون عشان نعرف نضيف قطعة الغيار المرتبطة بيه تلقائيًا، من غير
   // ما المستخدم يدوّر عليها يدوي.
-  const lookupInventoryByProductCode = async (productCode) => {
-    if (!productCode) return { status: 'none', item: null, candidates: [] };
+  const whName = (id) => (typeof warehouseMap?.[id] === 'string' ? warehouseMap[id] : warehouseMap?.[id]?.name) || (id === 'main' ? 'المخزن الرئيسي' : id);
+  // لو الكود ينطبق على أكتر من صنف: نعرض المرشحين في نتايج بحث قطع الغيار عشان الموظف يختار بضغطة
+  const showLinkCandidates = (res, code) => {
+    showInfo(describeMatchResult(res, code, whName));
+    if ((res.status === 'ambiguous' || res.status === 'unique') && res.candidates?.length) {
+      setSparePartSearch(String(code));
+      setSparePartResults(res.candidates);
+    }
+  };
+
+  const lookupInventoryByProductCode = async (productCode, linkedSerial = '') => {
+    if (!productCode && !linkedSerial) return { status: 'none', item: null, candidates: [] };
     try {
       // 🛠️ المطابقة بقت في utils/productCodeLookup (مشتركة مع شاشة الإعدادات):
       // الربط التلقائي بيحصل بس لو التطابق مؤكد لصنف واحد، والأفضلية للنسخة اللي
       // فيها كمية في مخزن المستخدم، وإلا بنعرض المرشحين ونسيب المستخدم يختار.
-      const res = await resolveProductCode(productCode, appUser?.assignedWarehouseId || 'main');
+      // 🛠️ موظف الفرع كان بيتربطله قطعة من المخزن الرئيسي (وتتخصم منه) لو مخزنه مفيهوش —
+      // دلوقتي نفس قاعدة البحث اليدوي: الفرع من مخزنه بس، والأدمن/المخزن الرئيسي من أي مخزن
+      const seeAllStock = appUser?.role === 'admin' || appUser?.role === 'main_warehouse_manager';
+      const res = await resolveProductCode(productCode, appUser?.assignedWarehouseId || 'main', { ownOnly: !seeAllStock, linkedSerial });
       if (!res.item) return res;
       const d = res.item;
+      // 🛠️ "unique" = الكود جزء من اسم صنف واحد بس — ده تخمين، فمبقاش بيتربط لوحده:
+      // بيظهر للموظف كاقتراح يختاره بضغطة لو هو الصح
+      if (res.status === 'unique') return { ...res, item: null, candidates: [d] };
       return { ...res, item: { id: d.id, serialNumber: d.serialNumber, name: d.name, price: Number(d.price) || 0, quantity: 1 } };
     } catch (error) {
       console.error('Failed to auto-link product code:', error);
@@ -484,6 +535,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
 
   const handleSelectSubFault = async (subFaultId) => {
     const selected = subFaults.find(f => f.id === subFaultId);
+    linkSeqRef.current += 1;
     if (selected) {
       setSelectedSubFaultId(subFaultId);
       const mainFault = mainFaults.find(m => m.id === selectedMainFaultId);
@@ -494,6 +546,11 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
         subFaultCode: selected.code,
         subFaultDescription: selected.description,
         productCode: selected.productCode || '',
+        // 🆕 المعرّفات نفسها (الكود لوحده بيتكرر في أكتر من موديل) — عشان التعديل يفتح على نفس الموديل
+        productId: selectedProductId || '',
+        modelId: selectedModelId || '',
+        mainFaultId: selectedMainFaultId || '',
+        subFaultId,
         // 🛠️ FIX: كان بيمسح وصف المشكلة اللي الموظف كتبه ويحط مكانه نص الكود
         issue: prev.issue && prev.issue.trim() ? prev.issue : `${selected.code} - ${selected.description}`
       }));
@@ -503,14 +560,18 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       // لو المستخدم غيّر الكود الفرعي، القطعة اللي اتربطت تلقائياً بالكود اللي قبله لازم تتشال
       // (القطع اللي اضافها يدوياً مبتتأثرش)
       setNewTicketSpareParts(prev => prev.filter(p => !p.autoLinkedFrom || p.autoLinkedFrom === subFaultId));
-      if (selected.productCode) {
-        const res = await lookupInventoryByProductCode(selected.productCode);
+      if (selected.productCode || selected.linkedSerial) {
+        // 🛠️ لو الموظف غيّر الكود بسرعة، نتيجة البحث القديمة كانت بتوصل بعد الجديدة
+        // وتضيف قطعة الكود الأولاني على التذكرة. دلوقتي أي نتيجة قديمة بتتجاهل.
+        const seq = ++linkSeqRef.current;
+        const res = await lookupInventoryByProductCode(selected.productCode, selected.linkedSerial);
+        if (seq !== linkSeqRef.current) return;
         if (res.item) {
           const found = { ...res.item, autoLinkedFrom: subFaultId };
           setNewTicketSpareParts(prev => prev.some(p => p.id === found.id) ? prev : [...prev, found]);
           showInfo(`تم ربط قطعة الغيار "${found.name}" تلقائيًا بكود العطل ده`);
         } else {
-          showInfo(describeMatchResult(res, selected.productCode));
+          showLinkCandidates(res, selected.productCode);
         }
       }
     }
@@ -519,6 +580,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
   // 🆕 إدارة قطع الغيار المختارة وقت إنشاء التذكرة (لسه محلية، هتتحفظ
   // فعليًا مع التذكرة نفسها لما تتحفظ)
   const handleAddNewTicketSparePart = (item) => {
+    if (!requirePerm(appUser, 'addSpareParts')) return;
     if (newTicketSpareParts.some(p => p.id === item.id)) {
       showError('القطعة دي مضافة بالفعل');
       return;
@@ -545,7 +607,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
   // 🆕 إضافة كود عطل رئيسي/فرعي إضافي لنفس التذكرة (ممكن يكون فيها أكتر
   // من عطل واحد)، بدون ما نفقد اختيار العطل الأول اللي اتسجل في الحقول
   // الأساسية mainFaultCode/subFaultCode
-  const handleAddAnotherFault = () => {
+  const handleAddAnotherFault = async () => {
     if (!selectedSubFaultId) {
       showError('اختار كود عطل فرعي الأول');
       return;
@@ -577,6 +639,18 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
     // نصفّي اختيار الكود الفرعي بس (نسيب المنتج/الموديل عشان يقدر يختار عطل تاني بسهولة)
     setSelectedMainFaultId('');
     setSelectedSubFaultId('');
+
+    // 🆕 أكواد العطل الإضافية كمان بتربط قطعة الغيار بتاعتها (قبل كده الكود الأول بس)
+    if ((selected.productCode || selected.linkedSerial) && !newTicketSpareParts.some((p) => p.autoLinkedExtra === selected.code)) {
+      const res = await lookupInventoryByProductCode(selected.productCode, selected.linkedSerial);
+      if (res.item) {
+        const found = { ...res.item, autoLinkedExtra: selected.code };
+        setNewTicketSpareParts((prev) => (prev.some((p) => p.id === found.id) ? prev : [...prev, found]));
+        showInfo(`تم ربط قطعة الغيار "${found.name}" تلقائيًا بكود العطل ${selected.code}`);
+      } else {
+        showLinkCandidates(res, selected.productCode);
+      }
+    }
   };
 
   const handleRemoveAdditionalFault = (subFaultCode) => {
@@ -584,6 +658,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       ...prev,
       additionalFaults: prev.additionalFaults.filter(f => f.subFaultCode !== subFaultCode)
     }));
+    setNewTicketSpareParts(prev => prev.filter(p => p.autoLinkedExtra !== subFaultCode));
   };
 
   const resetSelections = () => {
@@ -1065,8 +1140,23 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   };
 
   // ========== إضافة تذكرة ==========
+  // 🔐 صلاحيات التعيين: لو الموظف غيّر الفني/المركز/الكول سنتر من غير صلاحية → نوقف الحفظ
+  const assignPermsOk = (next, prev = {}) => {
+    const checks = [
+      ['assignedTechnician', 'assignTechnician'],
+      ['assignedMaintenanceCenter', 'assignMaintenanceCenter'],
+      ['assignedCallCenter', 'assignCallCenter'],
+    ];
+    for (const [field, key] of checks) {
+      if ((next[field] || '') !== (prev[field] || '') && !requirePerm(appUser, key)) return false;
+    }
+    return true;
+  };
+
   const handleAddTicket = async (e) => {
     e.preventDefault();
+    if (!requirePerm(appUser, 'addTicket')) return;
+    if (!assignPermsOk(newTicket)) return;
     
     if (!newTicket.customerName || !newTicket.customerPhone) {
       showError("اسم العميل ورقم الهاتف مطلوبان");
@@ -1111,6 +1201,8 @@ const loadTickets = useCallback(async (targetPage = 1) => {
 
       const ticketData = {
         ...newTicket,
+        // 🛠️ الرقم الموحّد (نفس اللي في سجل العميل) عشان التذكرة تظهر في ملفه وفي بحث الكول سنتر
+        customerPhone: normalizedTicketPhone || newTicket.customerPhone,
         customerId,
         issue: fullIssue,
         ticketNumber: generatedTicketNumber,
@@ -1127,10 +1219,11 @@ const loadTickets = useCallback(async (targetPage = 1) => {
         assignedCenter: appUser?.assignedWarehouseId || "main",
         // 🛠️ FIX: كانت مثبتة على مصفوفة فاضية دايمًا - يعني مستحيل تحدد
         // قطع غيار وانت بتنشئ التذكرة، لازم تستنى لحد ما تتحفظ وتفتحها تاني.
-        spareParts: newTicketSpareParts.map((part) => { const clean = { ...part }; delete clean.autoLinkedFrom; return clean; }),
+        spareParts: newTicketSpareParts.map((part) => { const clean = { ...part }; delete clean.autoLinkedFrom; delete clean.autoLinkedExtra; return clean; }),
         totalCost: newTicketSpareParts.reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.quantity) || 1), 0),
         totalPaid: 0,
-        remaining: 0,
+        // 🛠️ كانت 0 دايمًا حتى لو التذكرة عليها قطع غيار، فالمتبقي على العميل يبان صفر
+        remaining: newTicketSpareParts.reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.quantity) || 1), 0),
         comments: [],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1216,6 +1309,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   // 🆕 التسليم للعميل بيطلب توقيع المستلم الأول (ممكن يتخطّاه). باقي الحالات بتتغير مباشرة.
   const SIGNATURE_STATUSES = ['delivered_to_customer', 'rejected_and_delivered', 'delivered_asc'];
   const handleUpdateStatus = async (ticketId, newStatus) => {
+    if (!requirePerm(appUser, 'changeTicketStatus')) return;
     const t = tickets.find(x => x.id === ticketId) || (fullTicketView?.id === ticketId ? fullTicketView : null);
     if (SIGNATURE_STATUSES.includes(newStatus) && !t?.deliverySignature) {
       setSignatureFor({ ticketId, newStatus });
@@ -1243,6 +1337,15 @@ const loadTickets = useCallback(async (targetPage = 1) => {
       const ticketRef = doc(db, 'tickets', ticketId);
       const snap = await getDoc(ticketRef);
       const current = snap.data();
+      if (!current) throw new Error('التذكرة مش موجودة');
+      // 🛠️ نفس الحالة تاني كانت بتتسجل في السجل ويتبعت للعميل إشعار "اتغيرت" على الفاضي
+      if (current.status === newStatus && !Object.keys(extra).length) { setGlobalLoading(false); return; }
+      // 🛠️ التذكرة المقفولة كان ممنوع تعديلها من شاشة التعديل بس — من تغيير الحالة كانت بتتفتح عادي
+      if (TICKET_TERMINAL_STATUSES.includes(current.status) && !hasPerm(appUser, 'editClosedTickets')) {
+        showError('التذكرة دي مقفولة، ومش مسموح لك تغيّر حالتها.');
+        setGlobalLoading(false);
+        return;
+      }
       
       const statusHistory = [...(current.statusHistory || []), {
         status: newStatus,
@@ -1376,6 +1479,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   };
 
   const handleAddSparePart = async (ticketId, part, opts = {}) => {
+    if (!requirePerm(appUser, 'addSpareParts')) return false;
     setGlobalLoading(true);
     let added = false;
     try {
@@ -1408,45 +1512,47 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   };
 
   // ========== إضافة دفعة ==========
-  const handleAddPayment = async (ticketId, amount) => {
+  const handleAddPayment = async (ticketId, amount, method = 'cash') => {
+    const amt = Math.round((Number(amount) || 0) * 100) / 100;
+    if (amt <= 0) { showError('مبلغ غير صحيح'); return; }
     setGlobalLoading(true);
-    
     try {
+      // 🛠️ كانت قراءة ثم كتابة من غير ترانزاكشن: دفعتين في نفس اللحظة (من جهازين) واحدة تضيع.
+      // وكمان الدفعة مكانتش بتتسجل في paymentHistory فمش بتدخل كاش الوردية، ومفيش أي منع للدفع الزيادة.
       const ticketRef = doc(db, 'tickets', ticketId);
-      const snap = await getDoc(ticketRef);
-      const current = snap.data();
-      
-      const totalPaid = (current.totalPaid || 0) + amount;
-      const remaining = (current.totalCost || 0) - totalPaid;
-      
-      const history = [...(current.history || []), {
-        action: `إضافة دفعة: ${amount} ج`,
-        timestamp: new Date().toISOString(),
-        by: appUser.name
-      }];
-
-      await updateDoc(ticketRef, {
-        totalPaid,
-        remaining,
-        updatedAt: serverTimestamp(),
-        history
+      const entry = { amount: amt, method, date: new Date().toISOString(), by: appUser.name || appUser.email || '' };
+      const result = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ticketRef);
+        if (!snap.exists()) throw new Error('التذكرة مش موجودة');
+        const current = snap.data();
+        const cost = Number(current.totalCost) || 0;
+        const totalPaid = Math.round(((Number(current.totalPaid) || 0) + amt) * 100) / 100;
+        if (cost > 0 && totalPaid - cost > 0.01) {
+          const e = new Error(`المبلغ أكبر من المتبقي (${Math.max(0, cost - (Number(current.totalPaid) || 0)).toLocaleString()} ج)`);
+          e.code = 'overpay';
+          throw e;
+        }
+        const remaining = Math.max(0, cost - totalPaid);
+        const history = [...(current.history || []), { action: `إضافة دفعة: ${amt} ج`, timestamp: entry.date, by: entry.by }];
+        const paymentHistory = [...(current.paymentHistory || []), entry];
+        tx.update(ticketRef, { totalPaid, remaining, history, paymentHistory, lastPaymentAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        return { totalPaid, remaining, history, paymentHistory };
       });
-      
-      showSuccess("تم إضافة الدفعة بنجاح");
-
-      if (fullTicketView?.id === ticketId) {
-        setFullTicketView({ ...fullTicketView, totalPaid, remaining, history });
-      }
-      setSelectedTicket(prev => prev?.id === ticketId ? { ...prev, totalPaid, remaining, history } : prev);
-    } catch(e) {
-      showError("فشل إضافة الدفعة: " + e.message);
+      showSuccess('تم إضافة الدفعة بنجاح');
+      if (fullTicketView?.id === ticketId) setFullTicketView((prev) => ({ ...prev, ...result }));
+      setSelectedTicket((prev) => (prev?.id === ticketId ? { ...prev, ...result } : prev));
+    } catch (e) {
+      showError(e.code === 'overpay' ? e.message : 'فشل إضافة الدفعة: ' + e.message);
     }
-    
     setGlobalLoading(false);
   };
 
+
   // ========== تعيين المسؤولين ==========
   const handleAssign = async (ticketId) => {
+    if (assignData.technician && !requirePerm(appUser, 'assignTechnician')) return;
+    if (assignData.center && !requirePerm(appUser, 'assignMaintenanceCenter')) return;
+    if (assignData.callCenter && !requirePerm(appUser, 'assignCallCenter')) return;
     setGlobalLoading(true);
     
     try {
@@ -1550,14 +1656,28 @@ const loadTickets = useCallback(async (targetPage = 1) => {
     
     try {
       const items = Array.from(selectedItems);
-      
-      for (let i = 0; i < items.length; i += 400) {
+      // 🛠️ قطع الغيار اللي اتخصمت من المخزن على التذاكر المحذوفة كانت بتضيع من المخزون —
+      // دلوقتي بترجع لمخازنها في نفس الدفعة اللي بتمسح التذكرة
+      let returnedParts = 0;
+      for (let i = 0; i < items.length; i += 100) {
+        const ids = items.slice(i, i + 100);
+        const snaps = await Promise.all(ids.map((id) => getDoc(doc(db, 'tickets', id))));
         const batch = writeBatch(db);
-        items.slice(i, i + 400).forEach(id => batch.delete(doc(db, 'tickets', id)));
+        const back = new Map();
+        snaps.forEach((sn) => {
+          if (!sn.exists()) return;
+          (sn.data().spareParts || []).forEach((pt) => {
+            if (pt.stockDeducted && pt.id && !String(pt.id).startsWith('manual-')) {
+              back.set(pt.id, (back.get(pt.id) || 0) + (Number(pt.quantity) || 1));
+            }
+          });
+        });
+        back.forEach((q, invId) => { batch.update(doc(db, 'inventory', invId), { quantity: increment(q), updatedAt: serverTimestamp() }); returnedParts += q; });
+        ids.forEach(id => batch.delete(doc(db, 'tickets', id)));
         await batch.commit();
       }
       
-      showSuccess(`تم حذف ${items.length} تذكرة`);
+      showSuccess(`تم حذف ${items.length} تذكرة${returnedParts ? ` ورجعت ${returnedParts} قطعة للمخزن` : ''}`);
       setSelectedItems(new Set());
       setShowBulkDeleteModal(false);
       setBulkDeleteConfirm('');
@@ -1659,6 +1779,8 @@ const loadTickets = useCallback(async (targetPage = 1) => {
       showError('التذكرة دي مقفولة، ومش مسموح لك تعدّل التذاكر المقفولة.');
       return;
     }
+    if (!assignPermsOk(editFormData, editingTicket)) return;
+    if ((editFormData.status || '') !== (editingTicket.status || '') && !requirePerm(appUser, 'changeTicketStatus')) return;
 
     setGlobalLoading(true);
     
@@ -1667,7 +1789,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
       
       const updateData = {
         customerName: editFormData.customerName,
-        customerPhone: editFormData.customerPhone,
+        customerPhone: normalizePhone(editFormData.customerPhone) || editFormData.customerPhone,
         secondPhone: editFormData.secondPhone,
         landline: editFormData.landline,
         customerEmail: editFormData.customerEmail,
@@ -1687,6 +1809,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
         mainFaultDescription: editFormData.mainFaultDescription || '',
         subFaultCode: editFormData.subFaultCode || '',
         subFaultDescription: editFormData.subFaultDescription || '',
+        ...(editFormData.subFaultId ? { productId: editFormData.productId || '', modelId: editFormData.modelId || '', mainFaultId: editFormData.mainFaultId || '', subFaultId: editFormData.subFaultId } : {}),
         additionalFaults: editFormData.additionalFaults || [],
         issue: editFormData.issue,
         status: editFormData.status,

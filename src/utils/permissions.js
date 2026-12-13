@@ -1,3 +1,5 @@
+import { ROLE_DEFAULT_PERMISSIONS } from '../constants/roles';
+import { showError } from './alerts';
 // 🔑 (57) صلاحيات أدق: صلاحيات "مسموح افتراضيًا" بتتقفل بس لو الأدمن شالها، وحدود رقمية/زمنية لكل موظف
 export const OPT_OUT = new Set(['exportData', 'editClosedTickets']);
 
@@ -33,3 +35,71 @@ export function workHoursCheck(user, now = new Date()) {
 let exportGuard = null;
 export const setExportGuard = (fn) => { exportGuard = fn; };
 export const exportAllowed = () => (exportGuard ? exportGuard() : true);
+
+// ==========================================================================
+// 🔐 صلاحيات الأفعال (إضافة/تعديل/طباعة/تعيين...)
+// كانت 32 صلاحية ظاهرة في شاشة الصلاحيات بس محدش بيشيّكها — الأدمن يشيلها والموظف يفضل يعملها عادي.
+// القاعدة دلوقتي:
+//   - true صريحة → مسموح | false صريحة → ممنوع
+//   - مش متسجلة للموظف → افتراضي دوره، ولو الدور ملوش رأي → مسموح (محدش يتقفل عليه شغل كان شغال)
+//   - توافق مع البيانات القديمة: الموظف اللي صلاحياته متحفظتش من بعد التحديث (permsVersion < 2)
+//     والـ false عنده جاية من قالب الدور وقت إنشائه، بس الأدمن فتحله الشاشة الأم (مثلاً viewPOS)
+//     → بنعتبرها مسموحة لحد ما الأدمن يراجع صلاحياته ويحفظ. شاشة الصلاحيات بتنبّه على الحالات دي.
+// ==========================================================================
+
+export const PERMS_VERSION = 2;
+
+// الفعل → صلاحية الشاشة الأم
+export const ACTION_PARENT = {
+  addInventoryItem: 'viewInventory', editInventoryItem: 'viewInventory', importInventoryCSV: 'viewInventory', bulkUpdatePrices: 'viewInventory',
+  makeSale: 'viewPOS', makeReturn: 'viewReturns', viewTransactions: 'viewReports', printInvoice: 'viewInvoices',
+  addCustomer: 'viewCustomers', importCustomersCSV: 'viewCustomers', viewCustomerHistory: 'viewCustomers',
+  addTicket: 'manageTickets', addSpareParts: 'manageTickets', changeTicketStatus: 'manageTickets',
+  assignTechnician: 'manageTickets', assignMaintenanceCenter: 'manageTickets', assignCallCenter: 'manageTickets',
+  exportReports: 'viewReports', exportPDF: 'viewReports', printReports: 'viewReports',
+  manageReturns: 'viewReturns', manageReturnsWarehouse: 'viewReturnsWarehouse',
+  viewUserActivity: 'viewUsers', viewLoginHistory: 'viewUsers', assignUsersToWarehouse: 'manageUsers',
+  viewWarehouses: null, backupData: 'viewSettings', restoreData: 'viewSettings', manageTags: 'viewSettings',
+  manageAPIKeys: 'viewSettings', manageIntegrations: 'viewSettings', scheduleReports: 'viewReports',
+};
+
+export function canDo(user, key) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  const v = user.permissions?.[key];
+  if (v === true) return true;
+  if (v === false) {
+    if ((Number(user.permsVersion) || 0) >= PERMS_VERSION) return false;
+    const parent = ACTION_PARENT[key];
+    return !!(parent && user.permissions?.[parent] === true);
+  }
+  const d = ROLE_DEFAULT_PERMISSIONS[user.role]?.[key];
+  return d === undefined ? true : !!d;
+}
+
+const LABELS = {
+  addInventoryItem: 'إضافة صنف', editInventoryItem: 'تعديل صنف', importInventoryCSV: 'استيراد أصناف', bulkUpdatePrices: 'تحديث الأسعار المجمع',
+  makeSale: 'إجراء بيع', makeReturn: 'عمل مرتجع', printInvoice: 'طباعة الفاتورة', viewTransactions: 'عرض المعاملات',
+  addCustomer: 'إضافة عميل', importCustomersCSV: 'استيراد العملاء', viewCustomerHistory: 'عرض سجل العميل',
+  addTicket: 'إضافة تذكرة', addSpareParts: 'إضافة قطع غيار للتذكرة', changeTicketStatus: 'تغيير حالة التذكرة',
+  assignTechnician: 'تعيين فني', assignMaintenanceCenter: 'تعيين مركز صيانة', assignCallCenter: 'تعيين كول سنتر',
+  exportReports: 'تصدير التقارير', exportPDF: 'تصدير PDF', printReports: 'طباعة التقارير',
+  manageReturns: 'إدارة المرتجعات', manageReturnsWarehouse: 'إدارة مخزن المرتجعات',
+  viewUserActivity: 'عرض نشاط المستخدمين', viewLoginHistory: 'عرض سجل الدخول', assignUsersToWarehouse: 'تعيين مستخدمين للفروع',
+  backupData: 'النسخ الاحتياطي', restoreData: 'الاستعادة', manageTags: 'إدارة الوسوم', manageAPIKeys: 'مفاتيح API', manageIntegrations: 'التكاملات',
+};
+
+/** يرجّع true لو مسموح، وإلا يعرض رسالة ويرجّع false */
+export function requirePerm(user, key) {
+  if (canDo(user, key)) return true;
+  showError(`مش عندك صلاحية «${LABELS[key] || key}» — اطلبها من مدير النظام`);
+  return false;
+}
+
+/** صلاحيات هتتقفل فعليًا أول ما الأدمن يحفظ صلاحيات الموظف (false من القالب والشاشة الأم مفتوحة) */
+export function pendingActionConflicts(perms = {}, permsVersion = 0) {
+  if ((Number(permsVersion) || 0) >= PERMS_VERSION) return [];
+  return Object.entries(ACTION_PARENT)
+    .filter(([k, parent]) => perms[k] === false && parent && perms[parent] === true)
+    .map(([k]) => ({ key: k, label: LABELS[k] || k }));
+}

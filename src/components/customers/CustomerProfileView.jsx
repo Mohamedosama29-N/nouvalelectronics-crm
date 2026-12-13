@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  collection, getDocs, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, arrayUnion
+  collection, getDocs, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, arrayUnion, getAggregateFromServer, sum, count
 } from 'firebase/firestore';
+import { discountCheck, requirePerm } from '../../utils/permissions';
+import { txAmount, computeInvoiceTotals } from '../../utils/money';
 import {
   Users,
   Search,
@@ -29,7 +31,7 @@ import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alert
 import { isValidSaleQty, readNextInvoiceNumber } from '../../utils/invoiceNumber';
 import { sendWhatsApp } from '../../utils/communications';
 import { formatDate } from '../../utils/format';
-import { normalizeSerial } from '../../utils/search';
+import { normalizeSerial, phoneVariants } from '../../utils/search';
 
 export function CustomerProfileView({ customer, onClose, systemSettings, setGlobalLoading, appUser, onCheckoutSuccess, technicians = [], maintenanceCenters = [], callCenters = [] }) {
   const [activeTab, setActiveTab] = useState('info'); 
@@ -54,6 +56,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
   // وكأن الـ dropdown "بيقفل بسرعة" قبل ما يلحق يختار. دلوقتي بنحدّث فعليًا
   // في Firestore وفي الحالة المحلية للتذاكر بعد نجاح التحديث.
   const handleTicketStatusChange = async (ticketId, newStatus) => {
+    if (!requirePerm(appUser, 'changeTicketStatus')) return;
     try {
       await updateDoc(doc(db, 'tickets', ticketId), {
         status: newStatus,
@@ -170,7 +173,8 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
             try {
                 const q = query(
                   collection(db, 'transactions'),
-                  where('phone', '==', customer.phone),
+                  // 🛠️ الفواتير اللي اتسجل رقمها بصيغة تانية (+20…) مكانتش بتظهر في ملف العميل
+                  where('phone', 'in', phoneVariants(customer.phone)),
                   where('type', '==', 'sell'),
                   orderBy('timestamp', 'desc'),
                   limit(100)
@@ -181,7 +185,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                 
                 const tq = query(
                   collection(db, 'tickets'),
-                  where('customerPhone', '==', customer.phone),
+                  where('customerPhone', 'in', phoneVariants(customer.phone)),
                   orderBy("createdAt", "desc"),
                   limit(50)
                 );
@@ -189,7 +193,17 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                 const ticketsData = tSnap.docs.map(d => ({id: d.id, ...d.data()}));
                 setTickets(ticketsData);
                 
-                const total = transactions.reduce((sum, t) => sum + (Number(t.finalTotal) || 0), 0);
+                // 🛠️ إجمالي مشتريات العميل كان من آخر 100 فاتورة بس — دلوقتي من السيرفر على كل فواتيره
+                let total = transactions.reduce((sum, t) => sum + txAmount(t), 0);
+                let invCount = transactions.length;
+                try {
+                  const agg = (await getAggregateFromServer(query(
+                    collection(db, 'transactions'),
+                    where('phone', 'in', phoneVariants(customer.phone)),
+                    where('type', '==', 'sell')
+                  ), { total: sum('finalTotal'), n: count() })).data();
+                  if (Number(agg.n) >= invCount) { total = Number(agg.total) || 0; invCount = Number(agg.n) || 0; }
+                } catch (aggErr) { console.warn('customer total aggregate', aggErr); }
                 const returns = transactions.filter(t => t.type === 'return').length;
                 
                 const productCount = {};
@@ -206,7 +220,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
 
                 setStats({
                   totalSpent: total,
-                  avgTicket: transactions.length > 0 ? total / transactions.length : 0,
+                  avgTicket: invCount > 0 ? total / invCount : 0,
                   lastVisit: transactions[0]?.timestamp,
                   totalTickets: ticketsData.length,
                   totalReturns: returns,
@@ -241,31 +255,8 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
     setGlobalLoading(false);
   };
 
-  const calculations = useMemo(() => {
-      const subtotal = cart.reduce(
-  (sum, item) => sum + ((Number(item.price) || 0) * (item.quantity || 1)),
-  0
-   );
-      const discountVal = Number(invoice.discount) || 0;
-      let discountAmount = 0;
-      if (invoice.discountType === 'percent') {
-          discountAmount = subtotal * discountVal / 100;
-      } else {
-          discountAmount = discountVal;
-      }
-      discountAmount = Math.min(discountAmount, subtotal);
-
-      const taxableAmount = Math.max(0, subtotal - discountAmount);
-      const taxRate = Number(systemSettings.taxRate) || 14;
-      const taxAmount = invoice.taxEnabled ? (taxableAmount * (taxRate / 100)) : 0;
-      const selectedFee = (systemSettings.installationFees || []).find(f => f.id === invoice.installationFeeId);
-      const installAmount = Number(selectedFee?.value || 0);
-
-      return {
-         subtotal, discountAmount, taxAmount, installAmount,
-         finalTotal: Math.round(taxableAmount + taxAmount + installAmount)
-      };
-  }, [cart, invoice, systemSettings]);
+  // 🛠️ نفس معادلة نقطة البيع بالظبط (الخدمات/الضمان/نسبة ضريبة 0%) — utils/money
+  const calculations = useMemo(() => computeInvoiceTotals(cart, invoice, systemSettings || {}), [cart, invoice, systemSettings]);
 
   const handleSearchItem = async (e) => {
 
@@ -324,8 +315,12 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
 };
 
   const handleCheckout = async () => {
+    if (!requirePerm(appUser, 'makeSale')) return;
       if (cart.length === 0) return showError("يرجى إضافة منتج واحد على الأقل");
       if (calculations.finalTotal < 0) return showError("الإجمالي لا يمكن أن يكون سالباً");
+      // 🛠️ حد الخصم المسموح للموظف كان بيتشيّك في الكاشير بس — من ملف العميل أي خصم كان بيعدّي
+      const dc = discountCheck(appUser, calculations.subtotal, calculations.discountAmount);
+      if (!dc.ok) return showError(`الخصم ${dc.pct}% أكبر من الحد المسموح لك (${dc.max}%). اعمل الفاتورة من الكاشير عشان موافقة المدير.`);
 
       const confirmed = await showConfirm(
         'تأكيد الفاتورة',
@@ -344,24 +339,22 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
          await runTransaction(db, async (t) => {
              const invoiceCounter = await readNextInvoiceNumber(t);
              invId = invoiceCounter.number;
-             const itemRefs = [];
-             const itemSnaps = [];
-             for (const cartItem of cart) {
-                 const ref = doc(db, 'inventory', cartItem.id);
-                 itemRefs.push(ref);
-                 itemSnaps.push(await t.get(ref));
-             }
-
-             itemSnaps.forEach((snap, idx) => {
-                 const requestedQty = cart[idx].quantity || 1;
-                 if (!snap.exists() || snap.data().quantity < requestedQty) throw new Error(`المنتج ${cart[idx].name} غير متوفر بالكمية المطلوبة!`);
+             // 🛠️ نفس الصنف في سطرين كان بيتخصم مرة واحدة (كل سطر بيقرا نفس الرصيد)، والخدمات كانت بتتدوّر في المخزون
+             const need = new Map();
+             cart.filter((ci) => !ci.isService).forEach((ci) => {
+               const cur = need.get(ci.id) || { name: ci.name, qty: 0 };
+               cur.qty += Number(ci.quantity) || 1;
+               need.set(ci.id, cur);
              });
-
-             itemRefs.forEach((ref, idx) => {
-                 const currentQty = itemSnaps[idx].data().quantity;
-                 const requestedQty = cart[idx].quantity || 1;
-                 const newQty = currentQty - requestedQty;
-                 t.update(ref, { quantity: newQty });
+             const ids = [...need.keys()];
+             const itemSnaps = await Promise.all(ids.map((id) => t.get(doc(db, 'inventory', id))));
+             ids.forEach((id, idx) => {
+                 const snap = itemSnaps[idx];
+                 const { name, qty } = need.get(id);
+                 if (!snap.exists() || (Number(snap.data().quantity) || 0) < qty) throw new Error(`المنتج ${name} غير متوفر بالكمية المطلوبة!`);
+             });
+             ids.forEach((id, idx) => {
+                 t.update(doc(db, 'inventory', id), { quantity: (Number(itemSnaps[idx].data().quantity) || 0) - need.get(id).qty, updatedAt: serverTimestamp() });
              });
 
              const joinedNames = cart.map(i => i.name).join(' + ');
@@ -373,6 +366,8 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                  customerName: customer.name,
                  phone: customer.phone,
                  technicianName: invoice.technicianName,
+                 discount: Number(invoice.discount) || 0,
+                 discountType: invoice.discountType || 'value',
                  type: 'sell',
                  // 🛠️ FIX: الفواتير من ملف العميل كانت من غير warehouseId، فكانت بتختفي من
                  // تقارير/داشبورد/مالية الفرع (كلها بتفلتر بالمخزن) ومن إجماليات المخزن
@@ -380,6 +375,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                  totalPaid: calculations.finalTotal,
                  remaining: 0,
                  paymentStatus: 'paid',
+                 paymentHistory: [{ amount: calculations.finalTotal, method: invoice.paymentMethod || 'cash', date: new Date().toISOString(), by: appUser.name || appUser.email || '' }],
                  items: cart, 
                  itemName: joinedNames,
                  serialNumber: joinedSerials,
@@ -804,6 +800,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                     <div className="bg-emerald-900 text-white p-6 rounded-2xl shadow-lg flex flex-col md:flex-row justify-between items-center border-t-4 border-emerald-500 gap-4">
                        <div className="text-right text-xs font-bold text-emerald-100/70 flex flex-wrap gap-4 w-full md:w-auto">
                           <p>المجموع: <span className="text-white text-sm">{calculations.subtotal}</span></p>
+                          {calculations.servicesAmount > 0 && <p>خدمات: <span className="text-white text-sm">{calculations.servicesAmount}</span></p>}
                           {calculations.discountAmount > 0 && 
                             <p className="text-rose-300">الخصم: <span>-{calculations.discountAmount.toFixed(1)}</span></p>
                           }
@@ -855,7 +852,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                                      {t.serialNumber && <p className="text-[9px] font-mono text-slate-400 dark:text-slate-500 mt-1">{t.serialNumber}</p>}
                                    </td>
                                    <td className="p-4 text-center font-bold text-slate-600 dark:text-slate-400">{t.technicianName || '-'}</td>
-                                   <td className="p-4 text-center font-black text-emerald-600 dark:text-emerald-400">{Number(t.finalTotal || t.total || 0).toLocaleString()} ج</td>
+                                   <td className="p-4 text-center font-black text-emerald-600 dark:text-emerald-400">{txAmount(t).toLocaleString()} ج</td>
                                    <td className="p-4 text-center text-slate-600 dark:text-slate-400">
                                      {t.paymentMethod === 'cash' ? 'نقداً' : 
                                       t.paymentMethod === 'card' ? 'بطاقة' : 
@@ -901,7 +898,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                       <AdvancedCharts 
                         data={history.map(h => ({
                           name: formatDate(h.timestamp).split(' ')[0],
-                          value: Number(h.finalTotal || 0)
+                          value: txAmount(h)
                         })).slice(0, 10)}
                         type="line"
                         height={200}

@@ -3,7 +3,7 @@ import { ticketsUpdatedSince } from '../../data/mirror';
 import { addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { PhoneCall, Search, Loader2, Plus, Phone, ExternalLink, ClipboardList, HeartHandshake, CalendarClock, History, ShieldCheck, Save, Check, Sparkles, Megaphone, Inbox } from 'lucide-react';
 import { db } from '../../firebase/config';
-import { normalizePhone } from '../../utils/search';
+import { normalizePhone, phoneVariants } from '../../utils/search';
 import { requestNavigation } from '../../utils/appEvents';
 import { showError, showSuccess } from '../../utils/alerts';
 import { statusLabel, whatsappLink } from '../../ai/ticketAssist';
@@ -92,8 +92,8 @@ function CallTab({ appUser, systemSettings, preset }) {
     try {
       const [c, t, s, l] = await Promise.all([
         safe(getDocs(query(collection(db, 'customers'), where('phone', '==', p), limit(5)))),
-        safe(getDocs(query(collection(db, 'tickets'), where('customerPhone', '==', p), orderBy('createdAt', 'desc'), limit(30)))),
-        safe(getDocs(query(collection(db, 'transactions'), where('phone', '==', p), where('type', '==', 'sell'), orderBy('timestamp', 'desc'), limit(20)))),
+        safe(getDocs(query(collection(db, 'tickets'), where('customerPhone', 'in', phoneVariants(p)), orderBy('createdAt', 'desc'), limit(30)))),
+        safe(getDocs(query(collection(db, 'transactions'), where('phone', 'in', phoneVariants(p)), where('type', '==', 'sell'), orderBy('timestamp', 'desc'), limit(20)))),
         safe(getDocs(query(collection(db, 'contactLogs'), where('customerPhone', '==', p), orderBy('at', 'desc'), limit(30)))),
       ]);
       const tickets = t.docs.map((d) => ({ id: d.id, ...d.data() }));

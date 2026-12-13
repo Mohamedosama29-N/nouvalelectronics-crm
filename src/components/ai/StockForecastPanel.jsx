@@ -7,6 +7,7 @@ import { showError } from '../../utils/alerts';
 import { AnimatedNumber } from '../common/AnimatedNumber';
 import { poItemsFromForecast } from '../../ai/accounts';
 import { requestNavigation } from '../../utils/appEvents';
+import { ymdLocal } from '../../utils/localDate';
 
 const LEVELS = {
   out: { label: 'نفد', cls: 'bg-rose-600 text-white' },
@@ -81,7 +82,7 @@ export function StockForecastPanel({ appUser, warehouseMap = {} }) {
       'الصنف': r.name, 'السيريال': r.serialNumber, 'المخزن': whName(r.warehouseId), 'الموجود': r.quantity,
       [`مبيعات ${days} يوم`]: r.sold, 'بيع/يوم': Number(r.perDay.toFixed(2)),
       'أيام متبقية': r.daysLeft === null ? '' : Math.round(r.daysLeft),
-      'تاريخ النفاد': r.stockoutDate ? r.stockoutDate.toISOString().slice(0, 10) : '',
+      'تاريخ النفاد': r.stockoutDate ? ymdLocal(r.stockoutDate) : '',
       'الكمية المقترحة': r.suggestedOrder, 'الحالة': LEVELS[r.level].label,
     })), `Stock_Forecast_${new Date().toISOString().slice(0, 10)}`, 'توقع النفاد');
     if (!ok) showError('مفيش بيانات للتصدير');

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   collection, addDoc, getDocs, doc, deleteDoc, query, where, serverTimestamp, limit
 } from 'firebase/firestore';
+import { requirePerm } from '../../utils/permissions';
 import {
   Plus,
   Search,
@@ -65,6 +66,7 @@ export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
   // إضافة منتج مرتجع جديد
   const handleAddReturn = async (e) => {
     e.preventDefault();
+    if (!requirePerm(appUser, 'manageReturnsWarehouse')) return;
     
     if (!newReturnItem.serialNumber || !newReturnItem.name) {
       showError("السيريال واسم المنتج مطلوبان");

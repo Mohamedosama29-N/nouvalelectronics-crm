@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  collection, getDocs, query, where, orderBy, limit, startAfter
+  collection, getDocs, query, where, orderBy, limit, startAfter, getAggregateFromServer, sum, count
 } from 'firebase/firestore';
+import { txAmount } from '../../utils/money';
 import {
   AlertTriangle,
   Download,
@@ -21,6 +22,7 @@ import { friendlyMessage, showError, showSuccess } from '../../utils/alerts';
 import { exportToCSV, exportToExcel } from '../../utils/exportUtils';
 import { formatDate } from '../../utils/format';
 import { exportToPDF } from '../../utils/pdfExport';
+import { requirePerm, canDo } from '../../utils/permissions';
 import { LiveReportsHub } from './LiveReportsHub';
 import { RepairTimeReport } from '../ai/RepairTimeReport';
 import { QualityCenter } from '../ai/QualityCenter';
@@ -76,19 +78,20 @@ export function ReportsManager({ appUser, systemSettings }) {
       case 'transfers':
         return { 'من مخزن': data.fromWarehouseId || '-', 'إلى مخزن': data.toWarehouseId || '-', 'الحالة': data.status || '-', 'عدد الأصناف': (data.items || []).length || (data.serialNumber ? 1 : 0), 'تاريخ الطلب': formatDate(data.createdAt) };
       case 'invoices':
-        return { 'رقم الفاتورة': data.invoiceNumber || '-', 'العميل': data.customerName || '-', 'الإجمالي': data.finalTotal || data.total || 0, 'التاريخ': formatDate(data.timestamp || data.createdAt) };
+        return { 'رقم الفاتورة': data.invoiceNumber || '-', 'العميل': data.customerName || '-', 'الإجمالي': txAmount(data), 'التاريخ': formatDate(data.timestamp || data.createdAt) };
       case 'users':
         return { 'الاسم': data.name || '-', 'البريد الإلكتروني': data.email || '-', 'الدور الوظيفي': USER_ROLES.find(r => r.key === data.role)?.label || data.role, 'الفرع': data.assignedWarehouseId || '-' };
       case 'transactions':
       default:
         return {
           'رقم الفاتورة': data.invoiceNumber || '-', 'التاريخ': formatDate(data.timestamp), 'نوع العملية': data.type === 'sell' ? 'بيع' : data.type === 'return' ? 'مرتجع' : data.type,
-          'الصنف': data.itemName || '-', 'العميل': data.customerName || '-', 'الصافي': data.finalTotal || data.total || 0, 'البائع': data.operator || '-'
+          'الصنف': data.itemName || '-', 'العميل': data.customerName || '-', 'الصافي': txAmount(data), 'البائع': data.operator || '-'
         };
     }
   };
 
   const handleExportCenter = async () => {
+    if (!requirePerm(appUser, 'exportReports')) return;
     const sourceDef = EXPORT_SOURCES.find(s => s.id === exportSource);
     if (!sourceDef) return;
     setExportingCenter(true);
@@ -122,6 +125,7 @@ export function ReportsManager({ appUser, systemSettings }) {
   const [transactions, setTransactions] = useState([]);
   const transactionsRef = useRef([]);
   const lastDocRef = useRef(null); // ref: "تحميل المزيد" لازم يشوف آخر مؤشر فعلي
+  const summaryAggRef = useRef(null); // إجمالي/عدد الفترة كلها من السيرفر
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -144,7 +148,14 @@ export function ReportsManager({ appUser, systemSettings }) {
     loadWarehouses();
   }, []);
 
+  const canViewTx = canDo(appUser, 'viewTransactions');
   const loadReports = useCallback(async (isNextPage = false) => {
+    // 🔐 صلاحية «عرض المعاملات» (كانت متعرّفة ومش متشيّكة)
+    if (!canViewTx) {
+      setTransactions([]); setLoading(false);
+      setError('مش عندك صلاحية «عرض المعاملات» — اطلبها من مدير النظام');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -190,18 +201,37 @@ export function ReportsManager({ appUser, systemSettings }) {
         transactionsRef.current = allForStats;
         setTransactions(allForStats);
         
-        let total = 0;
-        let values = [];
-        allForStats.forEach(t => {
-          const val = Number(t.finalTotal || t.total || 0);
-          total += val;
-          values.push(val);
-        });
-        
+        // 🛠️ FIX: "إجمالي المبيعات" و"عدد المعاملات" كانوا بيتحسبوا من الصفحات اللي اتحملت بس
+        // (50 فاتورة)، فأي فترة فيها أكتر من 50 فاتورة كان إجماليها غلط.
+        // دلوقتي الإجمالي والعدد من السيرفر على الفترة كلها (استعلام تجميعي واحد)،
+        // والأعلى/الأقل والرسم من الفواتير المعروضة.
+        const values = allForStats.map(txAmount);
+        const loadedTotal = values.reduce((a, b) => a + b, 0);
+        let total = loadedTotal;
+        let cnt = allForStats.length;
+        if (!isNextPage || !summaryAggRef.current) {
+          try {
+            const cons = [];
+            if (dateRange.from) { const f = new Date(dateRange.from); f.setHours(0, 0, 0, 0); cons.push(where('timestamp', '>=', f)); }
+            if (dateRange.to) { const t2 = new Date(dateRange.to); t2.setHours(23, 59, 59, 999); cons.push(where('timestamp', '<=', t2)); }
+            if (reportType !== 'all') cons.push(where('type', '==', reportType));
+            if (warehouse !== 'all') cons.push(where('warehouseId', '==', warehouse));
+            const a = (await getAggregateFromServer(query(collection(db, 'transactions'), ...cons), { total: sum('finalTotal'), n: count() })).data();
+            summaryAggRef.current = { total: Number(a.total) || 0, count: Number(a.n) || 0 };
+          } catch (aggErr) {
+            console.warn('report aggregate failed', aggErr);
+            summaryAggRef.current = null;
+          }
+        }
+        if (summaryAggRef.current && summaryAggRef.current.count >= allForStats.length) {
+          total = summaryAggRef.current.total;
+          cnt = summaryAggRef.current.count;
+        }
+
         setSummary({
-          total: total,
-          count: allForStats.length,
-          avg: allForStats.length > 0 ? total / allForStats.length : 0,
+          total,
+          count: cnt,
+          avg: cnt > 0 ? total / cnt : 0,
           min: values.length > 0 ? Math.min(...values) : 0,
           max: values.length > 0 ? Math.max(...values) : 0
         });
@@ -209,7 +239,7 @@ export function ReportsManager({ appUser, systemSettings }) {
         const dailyTotals = {};
         allForStats.forEach(t => {
           const date = formatDate(t.timestamp).split(' ')[0];
-          dailyTotals[date] = (dailyTotals[date] || 0) + Number(t.finalTotal || t.total || 0);
+          dailyTotals[date] = (dailyTotals[date] || 0) + txAmount(t);
         });
         
         setChartData(Object.entries(dailyTotals).map(([date, total]) => ({
@@ -229,7 +259,7 @@ export function ReportsManager({ appUser, systemSettings }) {
         }
     }
     setLoading(false);
-  }, [dateRange, reportType, warehouse]);
+  }, [dateRange, reportType, warehouse, canViewTx]);
 
   useEffect(() => {
     let cleanup;
@@ -241,6 +271,7 @@ export function ReportsManager({ appUser, systemSettings }) {
   }, [loadReports]);
 
   const handleExport = async () => {
+    if (!requirePerm(appUser, exportFormat === 'pdf' ? 'exportPDF' : 'exportReports')) return;
     if (!transactions || transactions.length === 0) {
       showError("لا توجد بيانات للتصدير");
       return;
@@ -257,7 +288,7 @@ export function ReportsManager({ appUser, systemSettings }) {
         'الفني المختص': t.technicianName || '-',
         'الخصم': t.discountAmount || 0,
         'الضريبة': t.taxAmount || 0,
-        'الصافي': t.finalTotal || t.total || 0,
+        'الصافي': txAmount(t),
         'البائع': t.operator || '-',
         'المخزن': t.warehouseId || '-'
       }));
@@ -288,6 +319,7 @@ export function ReportsManager({ appUser, systemSettings }) {
   };
 
   const handlePrint = () => {
+    if (!requirePerm(appUser, 'printReports')) return;
     window.print();
   };
 
@@ -482,14 +514,14 @@ export function ReportsManager({ appUser, systemSettings }) {
            </div>
            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl text-center">
              <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">متوسط المعاملة</p>
-             <p className="text-lg font-black text-purple-600 dark:text-purple-400">{summary.avg.toLocaleString()} ج</p>
+             <p className="text-lg font-black text-purple-600 dark:text-purple-400">{Math.round(summary.avg).toLocaleString()} ج</p>
            </div>
            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl text-center">
-             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">أعلى معاملة</p>
+             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">أعلى معاملة (في المعروض)</p>
              <p className="text-lg font-black text-amber-600 dark:text-amber-400">{summary.max.toLocaleString()} ج</p>
            </div>
            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl text-center">
-             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">أقل معاملة</p>
+             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">أقل معاملة (في المعروض)</p>
              <p className="text-lg font-black text-slate-600 dark:text-slate-400">{summary.min.toLocaleString()} ج</p>
            </div>
          </div>
@@ -545,7 +577,7 @@ export function ReportsManager({ appUser, systemSettings }) {
                        <p className="font-bold text-slate-700 dark:text-slate-300">{t.customerName}</p>
                        {t.technicianName && <p className="text-[9px] text-teal-500 dark:text-teal-400 mt-1">م: {t.technicianName}</p>}
                     </td>
-                    <td className="p-4 text-center font-black text-emerald-600 dark:text-emerald-400">{Number(t.finalTotal || t.total || 0).toLocaleString()} ج</td>
+                    <td className="p-4 text-center font-black text-emerald-600 dark:text-emerald-400">{txAmount(t).toLocaleString()} ج</td>
                     <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{formatDate(t.timestamp)}</td>
                     <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{t.warehouseId || '-'}</td>
                     <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{t.operator}</td>

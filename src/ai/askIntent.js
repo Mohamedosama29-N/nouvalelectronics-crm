@@ -4,6 +4,7 @@
 // فيه كمان محلّل محلي بالكلمات المفتاحية بيشتغل من غير أي ذكاء اصطناعي.
 import { normalizeArabic } from './ticketAssist';
 import { toLatinDigits } from './redact';
+import { ymdLocal } from '../utils/localDate';
 
 export const METRICS = {
   sales_total: 'إجمالي المبيعات',
@@ -213,7 +214,7 @@ export const buildIntentPrompt = (question, warehouses, now = new Date(), previo
     'warehouseId: pick the matching id from the list, or "all". groupBy="warehouse" when the user wants each branch separately. compare=true when the user asks to compare or about change/growth. topN default 5.',
     'If a previous query is given and the new question is a short follow-up (e.g. "and branch 2?", "last month?"), keep the previous fields and change only what the user changed.',
   ].join('\n'),
-  prompt: `Today: ${now.toISOString().slice(0, 10)}\nWarehouses: ${JSON.stringify(warehouses.map((w) => ({ id: w.id, name: w.name })))}\n${previous ? `Previous query: ${JSON.stringify({ metric: previous.metric, period: previous.period, warehouseId: previous.warehouseId, groupBy: previous.groupBy || 'none' })}\n` : ''}Question: ${question}`,
+  prompt: `Today: ${ymdLocal(now)}\nWarehouses: ${JSON.stringify(warehouses.map((w) => ({ id: w.id, name: w.name })))}\n${previous ? `Previous query: ${JSON.stringify({ metric: previous.metric, period: previous.period, warehouseId: previous.warehouseId, groupBy: previous.groupBy || 'none' })}\n` : ''}Question: ${question}`,
 });
 
 // تنظيف رد الموديل (مبنثقش في أي قيمة من غير تحقق)

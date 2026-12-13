@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   doc, setDoc
 } from 'firebase/firestore';
+import { requirePerm } from '../../utils/permissions';
 import {
   Package,
   Download,
@@ -119,6 +120,7 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
   };
 
   const handleCreateBackup = async () => {
+    if (!requirePerm(appUser, 'backupData')) return;
     setGlobalLoading(true);
     try {
       const backup = {
@@ -146,6 +148,7 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
   };
 
   const handleRestoreBackup = async (backup) => {
+    if (!requirePerm(appUser, 'restoreData')) return;
     const confirmed = await showConfirm(
       'تأكيد الاستعادة',
       'هل أنت متأكد من استعادة هذه النسخة؟ سيتم استبدال جميع البيانات الحالية.'
@@ -177,6 +180,7 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
   };
 
   const handleCreateApiKey = () => {
+    if (!requirePerm(appUser, 'manageAPIKeys')) return;
     const key = generateAPIKey(appUser, newApiKey.permissions);
     setApiKeys([...apiKeys, key]);
     setShowApiKeyModal(false);

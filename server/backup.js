@@ -89,3 +89,28 @@ export async function restoreSnapshot(conn, { day, collections = [], mode = 'mis
   }
   return out;
 }
+
+/**
+ * 🆕 نسخة برّه قاعدة البيانات الأساسية: النسخ اليومية كانت جوه نفس الداتا بيز — لو اتمسحت أو اتقفلت
+ * (أو حد معاه التوكن مسح كل حاجة) النسخ بتروح معاها. لو اتضبط BACKUP_TURSO_URL + BACKUP_TURSO_TOKEN
+ * (داتا بيز Turso تانية مجانية)، نسخة النهارده بتتنسخ هناك كمان وبنحتفظ بآخر 30 يوم.
+ */
+export async function copySnapshotOffsite(conn, day, env = process.env, makeClient = null) {
+  if (!env.BACKUP_TURSO_URL || !env.BACKUP_TURSO_TOKEN) return { skipped: 'no-offsite-db' };
+  const { createTursoClient } = await import('./turso.js');
+  const dst = makeClient ? makeClient() : createTursoClient({ url: env.BACKUP_TURSO_URL, authToken: env.BACKUP_TURSO_TOKEN });
+  await dst.execute('CREATE TABLE IF NOT EXISTS snapshots (day TEXT NOT NULL, coll TEXT NOT NULL, part INTEGER NOT NULL DEFAULT 0, n INTEGER NOT NULL, gz TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (day, coll, part))');
+  await dst.execute('DELETE FROM snapshots WHERE day = ?', [day]);
+  const { rows: keys } = await conn.execute('SELECT coll, part FROM snapshots WHERE day = ? ORDER BY coll, part', [day]);
+  let parts = 0;
+  for (const k of keys) {
+    const { rows } = await conn.execute('SELECT day, coll, part, n, gz, at FROM snapshots WHERE day = ? AND coll = ? AND part = ?', [day, k.coll, k.part]);
+    const r = rows[0];
+    if (!r) continue;
+    await dst.execute('INSERT INTO snapshots (day, coll, part, n, gz, at) VALUES (?, ?, ?, ?, ?, ?)', [r.day, r.coll, r.part, r.n, r.gz, r.at]);
+    parts += 1;
+  }
+  const { rows: days } = await dst.execute('SELECT DISTINCT day FROM snapshots ORDER BY day DESC');
+  for (const d of days.slice(30)) await dst.execute('DELETE FROM snapshots WHERE day = ?', [d.day]);
+  return { day, parts };
+}

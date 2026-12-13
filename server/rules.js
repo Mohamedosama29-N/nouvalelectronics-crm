@@ -30,7 +30,7 @@ export function authorizePublic(writes, before) {
   throw new DbError('unauthenticated', 'لازم تسجيل الدخول');
 }
 
-const PRIVILEGED_EMP_FIELDS = ['role', 'permissions', 'isDisabled', 'assignedWarehouseId', 'email', 'pass', 'authUid', 'limits', 'salary', 'maintenanceCenter', 'sessionsRevokedAt'];
+const PRIVILEGED_EMP_FIELDS = ['role', 'permissions', 'isDisabled', 'assignedWarehouseId', 'email', 'pass', 'authUid', 'limits', 'salary', 'maintenanceCenter', 'sessionsRevokedAt', 'permsVersion'];
 const SECRET_EMP_FIELDS = ['totpSecret', 'totpPending', 'totpEnabled'];
 const DELETE_PERMS = {
   inventory: ['deleteInventoryItem', 'bulkDeleteInventory'],
@@ -40,6 +40,7 @@ const DELETE_PERMS = {
   warehouses: ['manageWarehouses'],
   transactions: [],
 };
+const LOCKED_TX_FIELDS = ['finalTotal', 'total', 'subtotal', 'items', 'discount', 'discountAmount', 'taxAmount', 'type', 'timestamp', 'invoiceNumber', 'warehouseId', 'operator', 'installAmount', 'servicesAmount'];
 const BULK_PERMS = { inventory: 'bulkDeleteInventory', customers: 'bulkDeleteCustomers', tickets: 'bulkDeleteTickets', employees: 'bulkDeleteUsers' };
 
 /** emp = مستند الموظف الحالي من الداتا بيز (مش من المتصفح) */
@@ -48,6 +49,10 @@ export function makeAuthorizer(emp) {
   const p = emp.permissions || {};
   const can = (...keys) => admin || keys.some((k) => p[k]);
   const manageUsers = can('manageUsers', 'addUser', 'editUser', 'deleteUser', 'managePermissions', 'bulkDeleteUsers');
+  // 🔐 صلاحيات الأفعال: بتتقفل على السيرفر لو الأدمن قفلها صراحة بعد مراجعة صلاحيات الموظف (permsVersion ≥ 2)
+  // (نفس قاعدة canDo في src/utils/permissions.js)
+  const reviewed = (Number(emp.permsVersion) || 0) >= 2;
+  const blocked = (k) => !admin && reviewed && p[k] === false;
 
   return (writes, before) => {
     const deletes = {};
@@ -67,7 +72,7 @@ export function makeAuthorizer(emp) {
           if (cur?.role === 'admin' && !own) deny('مسموح للأدمن بس');
           if (w.data?.role === 'admin') deny('مسموح للأدمن بس');
           if (own && touchesPriv && !manageUsers) deny('مش مسموح تغيّر صلاحياتك');
-          if (own && fields.some((k) => ['role', 'permissions', 'isDisabled', 'limits'].includes(k))) deny('مش مسموح تغيّر صلاحياتك');
+          if (own && fields.some((k) => ['role', 'permissions', 'isDisabled', 'limits', 'permsVersion'].includes(k))) deny('مش مسموح تغيّر صلاحياتك');
           if (!own && !manageUsers) deny('مش عندك صلاحية إدارة المستخدمين');
         }
         continue;
@@ -77,6 +82,15 @@ export function makeAuthorizer(emp) {
         continue;
       }
       if (coll === 'warehouses' && !can('manageWarehouses')) deny('مش عندك صلاحية إدارة الفروع');
+      const isCreate = segs.length === 2 && w.type !== 'delete' && !before(w.path);
+      // 🛡️ الفاتورة بعد ما تتعمل: غير الأدمن يقدر يسجّل دفعات عليها بس — مش يغيّر إجماليها أو أصنافها
+      // (قبل كده أي موظف مسجّل دخول يقدر يعدّل finalTotal لفاتورة من المتصفح والتقارير تتغير)
+      if (coll === 'transactions' && segs.length === 2 && !admin && !isCreate && w.type !== 'delete') {
+        if (w.type === 'set' && !w.merge) deny('مش مسموح تعديل فاتورة متسجلة');
+        if (keysOf(w).some((k) => LOCKED_TX_FIELDS.includes(k))) deny('مش مسموح تعديل إجمالي أو أصناف فاتورة متسجلة');
+      }
+      if (isCreate && coll === 'transactions' && (!w.data?.type || w.data.type === 'sell') && blocked('makeSale')) deny('مش عندك صلاحية إجراء بيع');
+      if (isCreate && coll === 'tickets' && blocked('addTicket')) deny('مش عندك صلاحية إضافة تذكرة');
       if (w.type === 'delete' && coll in DELETE_PERMS && !can(...DELETE_PERMS[coll])) deny('مش عندك صلاحية الحذف');
     }
     for (const [coll, n] of Object.entries(deletes)) {

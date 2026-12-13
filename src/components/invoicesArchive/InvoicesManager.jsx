@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   collection, getDocs, query, where, orderBy, limit, startAfter, doc, runTransaction, serverTimestamp
 } from 'firebase/firestore';
+import { txAmount, txPaid, txRemaining } from '../../utils/money';
+import { requirePerm } from '../../utils/permissions';
 import {
   Download
 } from 'lucide-react';
@@ -62,8 +64,8 @@ export function InvoicesManager({ systemSettings, appUser }) {
         const snap = await tx.get(invRef);
         if (!snap.exists()) throw new Error('الفاتورة غير موجودة');
         const inv = snap.data();
-        const finalTotal = inv.finalTotal || 0;
-        const paidNow = inv.totalPaid || 0;
+        const finalTotal = txAmount(inv);
+        const paidNow = txPaid(inv);
         const remainingNow = Math.max(0, finalTotal - paidNow);
         if (amount > remainingNow + 0.01) {
           throw new Error(`المبلغ أكبر من المتبقي الفعلي (${remainingNow.toLocaleString()} ج)`);
@@ -78,8 +80,10 @@ export function InvoicesManager({ systemSettings, appUser }) {
             amount,
             method: 'cash',
             date: new Date().toISOString(),
-            by: appUser.name
+            by: appUser.name || appUser.email || ''
           }],
+          // 🆕 عشان الوردية المفتوحة تحسب التحصيل ده في الكاش المتوقع
+          lastPaymentAt: serverTimestamp(),
           updatedAt: serverTimestamp()
         });
         return { newTotalPaid: totalPaid, newRemaining: remaining };
@@ -191,12 +195,18 @@ export function InvoicesManager({ systemSettings, appUser }) {
       const dateB = b.timestamp?.toDate ? b.timestamp.toDate() : new Date(b.timestamp);
       comparison = dateA - dateB;
     } else if (sortBy === 'total') {
-      comparison = (a.finalTotal || 0) - (b.finalTotal || 0);
+      comparison = txAmount(a) - txAmount(b);
     } else if (sortBy === 'customer') {
       comparison = (a.customerName || '').localeCompare(b.customerName || '');
     }
     return sortOrder === 'desc' ? -comparison : comparison;
   });
+
+  // 🆕 إجمالي الفواتير المعروضة بنفس تعريف التقارير والداشبورد (utils/money)
+  const filteredTotals = filtered.reduce((acc, inv) => {
+    acc.total += txAmount(inv); acc.paid += Math.min(txPaid(inv), txAmount(inv)); acc.remaining += txRemaining(inv);
+    return acc;
+  }, { total: 0, paid: 0, remaining: 0 });
 
   if (invoiceData) {
     return (
@@ -304,7 +314,12 @@ export function InvoicesManager({ systemSettings, appUser }) {
       </div>
 
       <div className="flex justify-between items-center">
-        <span className="text-sm text-slate-500">{filtered.length} فاتورة</span>
+        <div className="text-sm text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+          <span>{filtered.length} فاتورة{hasMore ? ' (المحمّل لحد دلوقتي)' : ''}</span>
+          <span>الإجمالي: <b className="text-slate-800 dark:text-slate-100">{filteredTotals.total.toLocaleString()} ج</b></span>
+          <span>المدفوع: <b className="text-emerald-600">{filteredTotals.paid.toLocaleString()} ج</b></span>
+          <span>المتبقي: <b className="text-amber-600">{filteredTotals.remaining.toLocaleString()} ج</b></span>
+        </div>
         <button
           onClick={() => {
             const exportData = filtered.map(inv => ({
@@ -314,7 +329,9 @@ export function InvoicesManager({ systemSettings, appUser }) {
               'الهاتف': inv.phone || '-',
               'الصنف': inv.itemName || '-',
               'السيريال': inv.serialNumber || '-',
-              'الصافي': inv.finalTotal || inv.total || 0,
+              'الصافي': txAmount(inv),
+              'المدفوع': txPaid(inv),
+              'المتبقي': txRemaining(inv),
               'البائع': inv.operator || '-',
               'المخزن': inv.warehouseId || '-'
             }));
@@ -377,13 +394,13 @@ export function InvoicesManager({ systemSettings, appUser }) {
                   <td className="p-3 font-bold">{inv.customerName}</td>
                   <td className="p-3 font-mono" dir="ltr">{inv.phone || '-'}</td>
                   <td className="p-3 font-bold text-emerald-600 dark:text-emerald-400">
-                    {(inv.finalTotal || 0).toLocaleString()} ج
+                    {txAmount(inv).toLocaleString()} ج
                   </td>
                   <td className="p-3">
-                    {inv.paymentStatus === 'partial' ? (
+                    {txRemaining(inv) > 0.01 ? (
                       <div className="flex items-center gap-2">
                         <span className="bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap">
-                          متبقي {(inv.remaining || 0).toLocaleString()} ج
+                          متبقي {txRemaining(inv).toLocaleString()} ج
                         </span>
                         <button
                           onClick={() => setPayingInvoice(inv)}
@@ -410,7 +427,7 @@ export function InvoicesManager({ systemSettings, appUser }) {
                   <td className="p-3 text-xs">{formatDate(inv.timestamp)}</td>
                   <td className="p-3">
                     <button
-                      onClick={() => setInvoiceData(inv)}
+                      onClick={() => { if (requirePerm(appUser, 'printInvoice')) setInvoiceData(inv); }}
                       className="bg-teal-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-teal-700"
                     >
                       فتح
@@ -447,7 +464,7 @@ export function InvoicesManager({ systemSettings, appUser }) {
               تسجيل دفعة - فاتورة #{payingInvoice.invoiceNumber}
             </h3>
             <div className="bg-slate-50 dark:bg-slate-900/50 rounded-xl p-4 text-sm space-y-1">
-              <p className="flex justify-between"><span className="text-slate-500">الإجمالي</span><span className="font-bold">{(payingInvoice.finalTotal || 0).toLocaleString()} ج</span></p>
+              <p className="flex justify-between"><span className="text-slate-500">الإجمالي</span><span className="font-bold">{txAmount(payingInvoice).toLocaleString()} ج</span></p>
               <p className="flex justify-between"><span className="text-slate-500">مدفوع حتى الآن</span><span className="font-bold text-emerald-600">{(payingInvoice.totalPaid || 0).toLocaleString()} ج</span></p>
               <p className="flex justify-between"><span className="text-slate-500">المتبقي</span><span className="font-bold text-amber-600">{(payingInvoice.remaining || 0).toLocaleString()} ج</span></p>
             </div>

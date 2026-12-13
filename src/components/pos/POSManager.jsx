@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, writeBatch
 } from 'firebase/firestore';
+import { computeInvoiceTotals } from '../../utils/money';
 import {
   Receipt,
   Search,
@@ -22,7 +23,7 @@ import { PosSuggestions } from '../ai/PosSuggestions';
 import { ShiftBadge } from '../ai/ShiftBadge';
 import { QrImage } from '../common/QrImage';
 import { db } from '../../firebase/config';
-import { discountCheck } from '../../utils/permissions';
+import { discountCheck, requirePerm } from '../../utils/permissions';
 import { useDebounce } from '../../hooks/useDebounce';
 import { logUserActivity } from '../../utils/activityLog';
 import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alerts';
@@ -30,6 +31,16 @@ import { isValidSaleQty, readNextInvoiceNumber, sanitizeQty } from '../../utils/
 import { buildQueryTokens, buildSearchTokens, normalizePhone, normalizeSearch } from '../../utils/search';
 import { ymdLocal } from '../../utils/localDate';
 import { DB_IS_TURSO, callServerFn } from '../../utils/serverSession';
+
+// 📴 الكميات اللي اتباعت من غير نت على الجهاز ده (بتتصفّر أول ما النت يرجع والمبيعات تتزامن)
+const OFFLINE_RESERVED_KEY = 'erp_offline_reserved';
+function readOfflineReserved() {
+  try { return JSON.parse(localStorage.getItem(OFFLINE_RESERVED_KEY) || '{}') || {}; } catch { return {}; }
+}
+function writeOfflineReserved(v) {
+  try { localStorage.setItem(OFFLINE_RESERVED_KEY, JSON.stringify(v)); } catch { /* مفيش تخزين */ }
+}
+if (typeof window !== 'undefined') window.addEventListener('online', () => { try { localStorage.removeItem(OFFLINE_RESERVED_KEY); } catch { /* */ } });
 
 export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillFromTicket, onConsumeTicketPrefill }) { 
   const [sellQty, setSellQty] = useState(1);
@@ -133,6 +144,7 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
             name: invData.name,
             price: Number(invData.price) || 0,
             quantity: finalQty,
+            stockAtAdd: availableQty,
             serialNumber: invData.serialNumber || item.serialNumber || '-',
             isService: false,
             underWarranty: false
@@ -225,65 +237,11 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
   // ==========================================================================
   // 📊 حساب الإجمالي مع مراعاة الضمان والخدمات
   // ==========================================================================
+  // 🛠️ المعادلة بقت في utils/money.computeInvoiceTotals (نفسها في البيع من ملف العميل)
   const calculations = useMemo(() => {
-    if (cart.length === 0 && !foundItem) return { 
-      subtotal: 0, 
-      discountAmount: 0, 
-      taxAmount: 0, 
-      finalTotal: 0, 
-      installAmount: 0,
-      servicesAmount: 0 
-    };
-    
-    let subtotal = 0;
-    let servicesAmount = 0;
-    
-    if (foundItem) {
-      // ✅ إذا كان العنصر وجد بشكل منفرد
-      const price = foundItem.isService ? 0 : (Number(foundItem.price) || 0);
-      subtotal = foundItem.isService ? 0 : price;
-      servicesAmount = foundItem.isService ? price : 0;
-    } else if (cart.length > 0) {
-      // ✅ حساب القطع والخدمات بشكل منفصل
-      cart.forEach(item => {
-        if (item.isService) {
-          // ✅ الخدمات تضاف إلى servicesAmount
-          servicesAmount += (Number(item.price) || 0) * (item.quantity || 1);
-        } else {
-          // ✅ القطع: إذا كانت تحت الضمان تصبح قيمتها 0
-          const itemPrice = item.underWarranty ? 0 : (Number(item.price) || 0);
-          subtotal += itemPrice * (item.quantity || 1);
-        }
-      });
-    }
-
-    const discountVal = Number(invoice.discount) || 0;
-    let discountAmount = 0;
-    if (invoice.discountType === 'percent') {
-      discountAmount = subtotal * discountVal / 100;
-    } else {
-      discountAmount = discountVal;
-    }
-    discountAmount = Math.min(discountAmount, subtotal);
-    
-    const taxableAmount = Math.max(0, subtotal - discountAmount);
-    const taxRate = Number(systemSettings.taxRate) || 14;
-    const taxAmount = invoice.taxEnabled ? (taxableAmount * (taxRate / 100)) : 0;
-    
-    const selectedFee = (systemSettings.installationFees || []).find(f => f.id === invoice.installationFeeId);
-    const installAmount = Number(selectedFee?.value || 0);
-    
-    // ✅ الإجمالي النهائي = القطع + الخدمات + الضريبة + الرسوم
-    const finalTotal = Math.round(taxableAmount + taxAmount + installAmount + servicesAmount);
-    
-    return { 
-      subtotal, 
-      discountAmount, 
-      taxAmount, 
-      installAmount,
-      servicesAmount,
-      finalTotal 
-    };
+    if (cart.length === 0 && !foundItem) return { subtotal: 0, discountAmount: 0, taxAmount: 0, finalTotal: 0, installAmount: 0, servicesAmount: 0 };
+    const lines = foundItem ? [{ ...foundItem, underWarranty: false, quantity: 1 }] : cart;
+    return computeInvoiceTotals(lines, invoice, systemSettings || {});
   }, [foundItem, cart, invoice, systemSettings]);
 
   // ==========================================================================
@@ -358,6 +316,7 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
           setCart([...cart, { 
             ...item, 
             quantity: qtyRequested,
+            stockAtAdd: availableQty,
             underWarranty: false,
             isService: false
           }]);
@@ -450,6 +409,7 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
   // 💳 معالجة الدفع
   // ==========================================================================
   const handleProcessPayment = () => {
+    if (!requirePerm(appUser, 'makeSale')) return;
     if (cart.length === 0 && !foundItem) {
       showError("السلة فارغة");
       return;
@@ -482,6 +442,7 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
 // 💳 إتمام عملية البيع - باستخدام Batch (بديل)
 // ==========================================================================
 const handleCheckout = async () => {
+    if (!requirePerm(appUser, 'makeSale')) return;
   if (cart.length === 0 && !foundItem) return showError("السلة فارغة");
   if (!invoice.customerName) return showError("يرجى إدخال اسم العميل");
   if (calculations.finalTotal < 0) return showError("الإجمالي لا يمكن أن يكون سالباً");
@@ -527,6 +488,13 @@ const handleCheckout = async () => {
     return showError(`مجموع طرق الدفع (${splitTotal}) لازم يساوي المبلغ المدفوع (${totalPaidNow})`);
   }
   
+  // 🛠️ الأصناف اللي اتضافت من استلام أمر شراء بتتعمل بسعر بيع صفر — كانت بتتباع ببلاش من غير ما حد ياخد باله
+  const zeroPriced = (foundItem ? [foundItem] : cart).filter((i) => !i.isService && !i.underWarranty && !(Number(i.price) > 0));
+  if (zeroPriced.length) {
+    const goOn = await showConfirm('أصناف سعرها صفر', `الأصناف دي سعر بيعها صفر: ${zeroPriced.map((i) => i.name).join('، ')}. تكمّل البيع كده؟`);
+    if (!goOn) return;
+  }
+
   const confirmed = await showConfirm(
     'تأكيد البيع',
     `هل أنت متأكد من إتمام عملية البيع بقيمة ${calculations.finalTotal} ج؟`
@@ -561,7 +529,7 @@ const handleCheckout = async () => {
     }
 
     const transRef = doc(collection(db, 'transactions'));
-    const itemsToProcess = foundItem ? [foundItem] : cart;
+    const itemsToProcess = foundItem ? [{ ...foundItem, quantity: 1 }] : cart;
 
     // أي كمية غير صالحة (سالب/كسر/صفر) تتوقف قبل ما نلمس المخزون
     for (const it of itemsToProcess) {
@@ -577,7 +545,8 @@ const handleCheckout = async () => {
       const transactionData = { 
         ...calculations, 
         customerName: invoice.customerName,
-        phone: invoice.phone,
+        // 🛠️ الرقم بيتسجل موحّد (زي العميل) — قبل كده "+2010…" أو بمسافات فالفاتورة مش بتظهر في ملف العميل
+        phone: normalizePhone(invoice.phone) || invoice.phone || '',
         email: invoice.email,
         technicianName: invoice.technicianName,
         discount: Number(invoice.discount) || 0,
@@ -640,6 +609,19 @@ const handleCheckout = async () => {
       const ob = writeBatch(db);
       const qty = new Map();
       itemsToProcess.forEach((it) => { if (!it.isService) qty.set(it.id, (qty.get(it.id) || 0) + (Number(it.quantity) || 0)); });
+      // 🛠️ البيع من غير نت كان بيخصم من غير أي تحقق، فنفس القطعة ممكن تتباع أكتر من الموجود
+      // (والرصيد يطلع بالسالب لما النت يرجع). دلوقتي: آخر رصيد شوفناه للصنف ناقص اللي اتباع منه
+      // من غير نت على الجهاز ده لحد دلوقتي — ولو مش كفاية البيع بيقف.
+      const reserved = readOfflineReserved();
+      for (const [id, q] of qty) {
+        const line = itemsToProcess.find((it) => it.id === id);
+        const known = Number(line?.stockAtAdd);
+        if (Number.isFinite(known) && q + (reserved[id] || 0) > known) {
+          throw new Error(`❌ مفيش نت ورصيد "${line?.name}" مش كفاية: آخر رصيد معروف ${known}، اتباع منه من غير نت ${reserved[id] || 0}`);
+        }
+      }
+      qty.forEach((q, id) => { reserved[id] = (reserved[id] || 0) + q; });
+      writeOfflineReserved(reserved);
       qty.forEach((q, id) => ob.update(doc(db, 'inventory', id), { quantity: increment(-q), updatedAt: serverTimestamp() }));
       ob.set(transRef, { ...makeTransactionData(invId), offline: true });
       ob.commit().catch((e) => console.error('offline sale', e));
@@ -738,9 +720,14 @@ const handleCheckout = async () => {
 
     setInvoiceData({ 
       id: transRef.id,
-      items: foundItem ? [foundItem] : cart,
+      items: foundItem ? [{ ...foundItem, quantity: 1 }] : cart,
       ...invoice, 
       ...calculations, 
+      // 🛠️ الفاتورة المطبوعة بعد البيع مكانش فيها المدفوع والمتبقي (الدفعة الجزئية تتطبع كأنها مدفوعة كلها)
+      totalPaid: totalPaidNow,
+      remaining: remainingAmount,
+      paymentStatus: remainingAmount > 0.01 ? 'partial' : 'paid',
+      ...(invoice.paymentMethod === 'split' ? { paymentSplit: Object.fromEntries(Object.entries(split).map(([k, v]) => [k, Number(v) || 0]).filter(([, v]) => v > 0)) } : {}),
       invoiceNumber: invId, 
       date: new Date().toISOString(),
       operator: appUser.name || appUser.email

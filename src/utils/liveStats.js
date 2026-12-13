@@ -9,7 +9,10 @@ export const toDate = (ts) => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
-export const amountOf = (t) => Number(t?.finalTotal ?? t?.total ?? 0) || 0;
+import { txAmount, isSaleTx, isReturnTx as isReturnTxM } from './money';
+
+// تعريف واحد مشترك (utils/money.js)
+export const amountOf = txAmount;
 
 export const startOfDay = (d) => {
   const x = new Date(d);
@@ -31,8 +34,8 @@ export const monthKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 // التذاكر بتتسجل بالفرع في assignedCenter (مش warehouseId)
 export const ticketWarehouseOf = (t) => t?.warehouseId || t?.assignedCenter || 'main';
 
-export const isSale = (t) => !t.type || t.type === 'sell';
-export const isReturnTx = (t) => t.type === 'return';
+export const isSale = isSaleTx;
+export const isReturnTx = isReturnTxM;
 
 // نسبة التغيّر. null لو مفيش أساس للمقارنة (بدل رقم وهمي)
 export const pctChange = (current, previous) => {
@@ -102,11 +105,14 @@ export function buildSalesStats(txs, now = new Date()) {
   const yesterday = addDays(today, -1);
   const weekStart = addDays(today, -6);
   const monthStart = addDays(today, -29);
+  // الشهر الحالي من أوله (نفس تعريف عمود الشهر في الرسم السنوي ومقارنة الشهور في التقارير)
+  const calMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const yearStart = addDays(today, -364);
 
   const r = {
     today: 0, yesterday: 0, week: 0, month: 0, year: 0,
     todayCount: 0, weekCount: 0, monthCount: 0, yearCount: 0,
+    monthToDate: 0, monthToDateCount: 0, returnsMonthToDate: 0,
     returnsToday: 0, returnsWeek: 0, returnsMonth: 0, returnsYear: 0
   };
 
@@ -118,6 +124,7 @@ export function buildSalesStats(txs, now = new Date()) {
       if (d >= today) r.returnsToday += amt;
       if (d >= weekStart) r.returnsWeek += amt;
       if (d >= monthStart) r.returnsMonth += amt;
+      if (d >= calMonthStart) r.returnsMonthToDate += amt;
       if (d >= yearStart) r.returnsYear += amt;
       return;
     }
@@ -126,6 +133,7 @@ export function buildSalesStats(txs, now = new Date()) {
     else if (d >= yesterday) r.yesterday += amt;
     if (d >= weekStart) { r.week += amt; r.weekCount++; }
     if (d >= monthStart) { r.month += amt; r.monthCount++; }
+    if (d >= calMonthStart) { r.monthToDate += amt; r.monthToDateCount++; }
     if (d >= yearStart) { r.year += amt; r.yearCount++; }
   });
 

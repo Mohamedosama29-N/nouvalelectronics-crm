@@ -1,6 +1,7 @@
 // 💰 المشتريات والمخزون والحسابات (محلي): أوامر الشراء والاستلام، متوسط التكلفة،
 // أرصدة الموردين، الجرد، الخزنة والورديات، كشف حساب العميل، والأرباح الحقيقية.
 import { toDate, isSale } from '../utils/liveStats';
+import { paymentsOf, txAmount, txPaid, txRemaining } from '../utils/money';
 
 const n = (v) => Number(v) || 0;
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -72,12 +73,21 @@ export function countSummary(rows) {
 export function shiftExpected(shift, transactions = []) {
   const opened = toDate(shift.openedAt);
   const closed = toDate(shift.closedAt) || new Date(8.64e15);
-  const mine = transactions.filter((t) => {
-    const d = toDate(t.timestamp);
-    return d && opened && d >= opened && d < closed && (!shift.operator || t.operator === shift.operator);
+  const inWin = (d) => d && opened && d >= opened && d < closed;
+  const mineOp = (who) => !shift.operator || who === shift.operator;
+  const seen = new Set();
+  const txs = transactions.filter((t) => { const k = t.id || t; if (seen.has(k)) return false; seen.add(k); return true; });
+  // 🛠️ الكاش بيتحسب من الدفعات نفسها (paymentsOf) مش من طريقة دفع الفاتورة:
+  // - الفاتورة المقسّمة (كاش + فيزا) كانت كلها بتتحسب "غير كاش" فالدرج يطلع ناقص
+  // - تحصيل قسط على فاتورة قديمة جوه الوردية مكانش بيدخل الخزنة خالص
+  let cashSales = 0; let otherSales = 0;
+  txs.filter(isSale).forEach((t) => {
+    paymentsOf(t, toDate).forEach((p) => {
+      if (!inWin(p.date) || !mineOp(p.by || t.operator)) return;
+      if (p.method === 'cash') cashSales += n(p.amount); else otherSales += n(p.amount);
+    });
   });
-  const cashSales = mine.filter((t) => isSale(t) && (t.paymentMethod || 'cash') === 'cash').reduce((s, t) => s + n(t.totalPaid ?? t.finalTotal), 0);
-  const otherSales = mine.filter((t) => isSale(t) && (t.paymentMethod || 'cash') !== 'cash').reduce((s, t) => s + n(t.totalPaid ?? t.finalTotal), 0);
+  const mine = txs.filter((t) => inWin(toDate(t.timestamp)) && mineOp(t.operator));
   const refunds = mine.filter((t) => t.type === 'return').reduce((s, t) => s + Math.abs(n(t.finalTotal)), 0);
   const cashIn = (shift.cashIn || []).reduce((s, x) => s + n(x.amount), 0);
   const cashOut = (shift.cashOut || []).reduce((s, x) => s + n(x.amount), 0);
@@ -88,7 +98,7 @@ export function shiftExpected(shift, transactions = []) {
 // ---------------------------------------------------------------- (51) كشف حساب العميل
 export function customerStatement(sales = [], tickets = []) {
   const rows = [];
-  sales.filter(isSale).forEach((t) => rows.push({ date: toDate(t.timestamp), kind: 'فاتورة', ref: t.invoiceNumber || '', desc: (t.items || []).map((i) => i.name).filter(Boolean).join('، ').slice(0, 80), amount: n(t.finalTotal), paid: n(t.totalPaid ?? t.finalTotal), remaining: n(t.remaining) }));
+  sales.filter(isSale).forEach((t) => rows.push({ date: toDate(t.timestamp), kind: 'فاتورة', ref: t.invoiceNumber || '', desc: (t.items || []).map((i) => i.name).filter(Boolean).join('، ').slice(0, 80), amount: txAmount(t), paid: Math.min(txPaid(t), txAmount(t)), remaining: txRemaining(t) }));
   sales.filter((t) => t.type === 'return').forEach((t) => rows.push({ date: toDate(t.timestamp), kind: 'مرتجع', ref: t.invoiceNumber || '', desc: t.itemName || '', amount: -Math.abs(n(t.finalTotal)), paid: -Math.abs(n(t.finalTotal)), remaining: 0 }));
   tickets.forEach((t) => { if (n(t.totalCost) > 0) rows.push({ date: toDate(t.createdAt), kind: 'صيانة', ref: t.ticketNumber || '', desc: [t.device, t.deviceModel].filter(Boolean).join(' '), amount: n(t.totalCost), paid: n(t.totalPaid), remaining: Math.max(0, n(t.totalCost) - n(t.totalPaid)) }); });
   rows.sort((a, b) => (a.date || 0) - (b.date || 0));
@@ -100,9 +110,15 @@ export function customerStatement(sales = [], tickets = []) {
 export function marginReport(transactions = [], costOf = () => null) {
   const items = new Map();
   let revenue = 0; let cost = 0; let missing = 0; let services = 0;
-  transactions.filter(isSale).forEach((t) => (t.items || []).forEach((i) => {
+  transactions.filter(isSale).forEach((t) => {
+    // 🛠️ الإيراد كان سعر القطعة × الكمية: قطعة الضمان (اتباعت بصفر) والخصم كانوا بيتحسبوا ربح.
+    // دلوقتي قطعة الضمان إيرادها صفر، وخصم الفاتورة بيتوزع على القطع بالنسبة.
+    const parts = (t.items || []).filter((i) => !i.isService);
+    const gross = parts.reduce((a, i) => a + (i.underWarranty ? 0 : (n(i.quantity) || 1) * n(i.price)), 0);
+    const factor = gross > 0 ? Math.max(0, gross - n(t.discountAmount)) / gross : 1;
+    (t.items || []).forEach((i) => {
     const qty = n(i.quantity) || 1;
-    const rev = qty * n(i.price);
+    const rev = i.isService ? qty * n(i.price) : (i.underWarranty ? 0 : qty * n(i.price) * factor);
     if (i.isService) { services += rev; return; }
     const c = n(i.avgCost) || n(i.cost) || n(costOf(i.serialNumber, t.warehouseId));
     const k = i.serialNumber || i.name;
@@ -110,7 +126,8 @@ export function marginReport(transactions = [], costOf = () => null) {
     r.qty += qty; r.revenue += rev;
     if (c > 0) { r.cost += qty * c; cost += qty * c; revenue += rev; } else { r.missingCost = true; missing += 1; }
     items.set(k, r);
-  }));
+    });
+  });
   const rows = [...items.values()].map((r) => ({ ...r, profit: round2(r.revenue - r.cost), margin: r.revenue && !r.missingCost ? (r.revenue - r.cost) / r.revenue : null })).sort((a, b) => b.profit - a.profit);
   return { rows, revenue: round2(revenue), cost: round2(cost), profit: round2(revenue - cost), margin: revenue ? (revenue - cost) / revenue : null, missingCostLines: missing, services: round2(services) };
 }

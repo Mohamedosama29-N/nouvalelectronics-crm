@@ -66,6 +66,32 @@ function StatusBadge({ status }) {
   return <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold ${m.cls}`}>{m.label}</span>;
 }
 
+// صنف بسيريال معيّن في مخزن معيّن (من غير ما نستبعد الأصناف القديمة اللي مالهاش isDeleted)
+async function findStockDoc(serialNumber, warehouseId) {
+  const snap = await getDocs(query(
+    collection(db, 'inventory'),
+    where('serialNumber', '==', serialNumber),
+    where('warehouseId', '==', warehouseId),
+    limit(10)
+  ));
+  const alive = snap.docs.filter((d) => d.data().isDeleted !== true);
+  // لو فيه أكتر من سجل لنفس الصنف في نفس المخزن: الأكبر كمية
+  alive.sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
+  return alive[0] || null;
+}
+
+// دمج السطور المكررة لنفس السيريال في طلب التحويل
+function mergeTransferItems(items) {
+  const m = new Map();
+  for (const it of items) {
+    const k = String(it.serialNumber);
+    const prev = m.get(k);
+    if (prev) prev.requestedQty = (Number(prev.requestedQty) || 0) + (Number(it.requestedQty) || 0);
+    else m.set(k, { ...it, requestedQty: Number(it.requestedQty) || 0 });
+  }
+  return [...m.values()];
+}
+
 export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoading }) {
   const [activeTab, setActiveTab] = useState('pending');
   const [transfers, setTransfers] = useState([]);
@@ -311,15 +337,10 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
 
     setGlobalLoading(true);
     try {
-      for (const it of getTransferItems(req)) {
-        const snap = await getDocs(query(
-          collection(db, 'inventory'),
-          where('serialNumber', '==', it.serialNumber),
-          where('warehouseId', '==', req.fromWarehouseId),
-          where('isDeleted', '==', false)
-        ));
-        if (snap.empty) throw new Error(`المنتج ${it.itemName} غير موجود بالمخزن المرسل!`);
-        const available = snap.docs[0].data().quantity || 0;
+      for (const it of mergeTransferItems(getTransferItems(req))) {
+        const found = await findStockDoc(it.serialNumber, req.fromWarehouseId);
+        if (!found) throw new Error(`المنتج ${it.itemName} غير موجود بالمخزن المرسل!`);
+        const available = Number(found.data().quantity) || 0;
         if (available < it.requestedQty) throw new Error(`الكمية غير كافية من ${it.itemName}! المتاح: ${available}, المطلوب: ${it.requestedQty}`);
       }
 
@@ -435,23 +456,14 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
           : `الكود غلط (متبقي ${MAX_CODE_ATTEMPTS - attempts} محاولات)`);
       }
 
-      const reqItems = getTransferItems(req);
+      // 🛠️ نفس الصنف مرتين في الطلب كان بيتخصم مرة واحدة ويتضاف مرتين (كل سطر بيقرا نفس الرصيد)
+      const reqItems = mergeTransferItems(getTransferItems(req));
       const refs = [];
       for (const it of reqItems) {
-        const fromLookup = await getDocs(query(
-          collection(db, 'inventory'),
-          where('serialNumber', '==', it.serialNumber),
-          where('warehouseId', '==', req.fromWarehouseId),
-          where('isDeleted', '==', false)
-        ));
-        if (fromLookup.empty) throw new Error(`المنتج ${it.itemName} غير موجود بالمخزن المرسل!`);
-        const toLookup = await getDocs(query(
-          collection(db, 'inventory'),
-          where('serialNumber', '==', it.serialNumber),
-          where('warehouseId', '==', req.toWarehouseId),
-          where('isDeleted', '==', false)
-        ));
-        refs.push({ it, fromRef: fromLookup.docs[0].ref, toRef: toLookup.empty ? null : toLookup.docs[0].ref });
+        const fromDoc = await findStockDoc(it.serialNumber, req.fromWarehouseId);
+        if (!fromDoc) throw new Error(`المنتج ${it.itemName} غير موجود بالمخزن المرسل!`);
+        const toDoc = await findStockDoc(it.serialNumber, req.toWarehouseId);
+        refs.push({ it, fromRef: fromDoc.ref, toRef: toDoc ? toDoc.ref : null });
       }
       const reqRef = doc(db, 'transfers', req.id);
 
@@ -486,6 +498,11 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
               serialNumber: sourceData.serialNumber,
               name: sourceData.name,
               price: sourceData.price || 0,
+              // 🛠️ التكلفة مكانتش بتتنقل للفرع، فتقرير الأرباح في الفروع يطلع "تكلفة ناقصة"
+              ...(sourceData.cost !== undefined ? { cost: sourceData.cost } : {}),
+              ...(sourceData.avgCost !== undefined ? { avgCost: sourceData.avgCost } : {}),
+              ...(sourceData.warrantyMonths !== undefined ? { warrantyMonths: sourceData.warrantyMonths } : {}),
+              ...(sourceData.unit ? { unit: sourceData.unit } : {}),
               quantity: r.it.requestedQty,
               minStock: sourceData.minStock || 2,
               category: sourceData.category || 'عام',

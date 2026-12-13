@@ -1,5 +1,6 @@
 // 🧠 قلب قاعدة البيانات على Turso: جدول واحد للمستندات بنفس شكل Firestore
 // (collection/id + JSON)، وترجمة استعلامات Firestore لـ SQL.
+import { isLegacyHash, wrapLegacyHash } from './session.js';
 import { applyUpdate, effectiveOrders, isTs, mergeDeep, resolveOps, TS_PREFIX, tsFromMillis } from '../src/firebase/turso/wire.js';
 import { isBusy } from './turso.js';
 
@@ -10,7 +11,7 @@ export class DbError extends Error {
 // الحقول اللي عليها أكتر استعلامات في السيستم → فهرس لكل واحد (أسرع وبيقلل الـ rows read في Turso)
 export const INDEXED_FIELDS = [
   'timestamp', 'warehouseId', 'createdAt', 'isDeleted', 'date', 'serialNumber', 'status', 'phone',
-  'updatedAt', 'type', 'productId', 'customerPhone', 'ticketId', 'name', 'assignedCenter', 'mainFaultId', 'code',
+  'updatedAt', 'type', 'productId', 'customerPhone', 'ticketId', 'name', 'assignedCenter', 'mainFaultId', 'code', 'lastPaymentAt', 'stockNegative',
 ];
 
 // eslint-disable-next-line no-control-regex -- مقصود: بنرفض أي حروف تحكم في اسم الحقل
@@ -141,6 +142,8 @@ export function buildQuery(q, { select = 'path, id, data, ver', countOnly = fals
   if (q.group) { where.push('coll = ?'); args.push(String(q.group)); } else { where.push('parent = ?'); args.push(checkCollPath(q.parent)); }
   const filters = q.filters || [];
   for (const w of filters) where.push(filterSql(w, args));
+  // 🛡️ عزل الفروع على السيرفر (بيتحط من handler.js بس، مش من المتصفح)
+  if (q.__scope) { where.push(`COALESCE(${expr(q.__scope.f)}, 'main') = ?`); args.push(String(q.__scope.v)); }
   let orders = effectiveOrders(filters, q.orders || []);
   for (const o of orders) if (o.f !== '__name__') where.push(`${typ(o.f)} IS NOT NULL`); // زي Firestore: orderBy بيستبعد اللي مافيهوش الحقل
   const flip = !!q.limitToLast;
@@ -197,9 +200,18 @@ export async function runAggregate(conn, q, spec) {
   for (const [alias, a] of Object.entries(spec || {})) {
     if (a.kind === 'count') cols.push(`COUNT(*) AS "c_${cols.length}"`);
     else {
-      const e = `json_extract(data, '${jp(a.field)}')`; const t = `json_type(data, '${jp(a.field)}')`;
+      // 🛠️ رقم مخزّن كنص ("1500") كان بيتساب من الجمع، والفاتورة القديمة اللي من غير finalTotal
+      // كانت بتتساب كمان — بينما الشاشات بتحسبها من total. دلوقتي نفس تعريف utils/money.txAmount.
+      const numOf = (f) => {
+        const e = `json_extract(data, '${jp(f)}')`; const t = `json_type(data, '${jp(f)}')`;
+        return `(CASE WHEN ${t} IN ('integer','real') THEN ${e} WHEN ${t} = 'text' AND trim(${e}) GLOB '*[0-9]*' AND NOT trim(${e}) GLOB '*[^0-9.-]*' THEN CAST(trim(${e}) AS REAL) END)`;
+      };
+      const hasF = (f) => `json_type(data, '${jp(f)}') IS NOT NULL AND json_type(data, '${jp(f)}') != 'null'`;
+      const valueSql = a.field === 'finalTotal'
+        ? `(CASE WHEN ${hasF('finalTotal')} THEN ${numOf('finalTotal')} ELSE ${numOf('total')} END)`
+        : numOf(a.field);
       const fn = a.kind === 'sum' ? 'TOTAL' : 'AVG';
-      cols.push(`${fn}(CASE WHEN ${t} IN ('integer','real') THEN ${e} END) AS "c_${cols.length}"`);
+      cols.push(`${fn}(${valueSql}) AS "c_${cols.length}"`);
     }
     out[alias] = cols.length - 1;
   }
@@ -278,6 +290,14 @@ async function commitOnce(conn, { writes, reads, id }, nowMs, authorize, actor) 
       // (استرجاع نسخة يدوية مثلاً) لازم يحافظ عليها بدل ما يمسحها
       const hidden = exists ? REDACT[topColl(w.path)] : null;
       if (hidden && w.type !== 'update') for (const k of hidden) if (!(k in data) && k in c.data) data[k] = c.data[k];
+      // 🛡️ أي باسورد موظف بيوصل بتجزئة SHA القديمة (من شاشة الموظفين في المتصفح) بيتلف بـ scrypt قبل الحفظ
+      if (topColl(w.path) === 'employees' && isLegacyHash(data.pass)) data.pass = wrapLegacyHash(data.pass);
+      // 🆕 رصيد بالسالب (بيع من غير نت اتزامن بعد ما الكمية خلصت، أو تعديل غلط): علامة على الصنف
+      // عشان يظهر في تنبيه «أصناف رصيدها بالسالب» في المخزون بدل ما يعدّي من غير ما حد ياخد باله
+      if (topColl(w.path) === 'inventory' && w.path.split('/').length === 2 && typeof data.quantity === 'number') {
+        if (data.quantity < 0) data.stockNegative = true;
+        else if ('stockNegative' in data) delete data.stockNegative;
+      }
       final.set(w.path, { data, ver: c?.ver ?? null, created: exists ? c.created : null });
     }
     const seqRow = await tx.execute("SELECT v FROM meta WHERE k = 'seq'");

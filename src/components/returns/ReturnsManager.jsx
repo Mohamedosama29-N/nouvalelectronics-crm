@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import {
-  collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction
-} from 'firebase/firestore';
+import { collection, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, writeBatch } from 'firebase/firestore';
+import { requirePerm } from '../../utils/permissions';
 import {
   Plus,
   Search,
@@ -176,6 +175,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
   // ========== إضافة مرتجع جديد ==========
   const handleAddReturn = async (e) => {
     e.preventDefault();
+    if (!requirePerm(appUser, 'makeReturn')) return;
     
     if (!newReturn.serialNumber || !newReturn.productName) {
       showError("السيريال واسم المنتج مطلوبان");
@@ -217,23 +217,26 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
         deductedInventoryId: (foundProduct && foundProduct.id) ? foundProduct.id : null
       };
 
-      await addDoc(collection(db, 'returns'), returnData);
-      
-      // ✅ إذا كان المنتج موجوداً في المخزون، قم بتحديث كميته
-      if (foundProduct && foundProduct.id) {
-        // ✅ نزول الكمية من المخزون المصدر
-        const inventoryRef = doc(db, 'inventory', foundProduct.id);
-        // خصم ذري (transaction) بدل قراءة ثم كتابة، عشان عمليتين متزامنتين ميكتبوش فوق بعض
-        await runTransaction(db, async (tx) => {
+      // 🛠️ المرتجع + خصم المخزون في ترانزاكشن واحدة، وبنسجّل الكمية اللي اتخصمت فعلاً (deductedQty):
+      // قبل كده لو الرصيد أقل من كمية المرتجع، الخصم يقف عند صفر — ولما المرتجع يترفض
+      // الكمية كلها ترجع، فالمخزون يزيد من الهوا.
+      const returnRef = doc(collection(db, 'returns'));
+      const want = Number(newReturn.quantity);
+      await runTransaction(db, async (tx) => {
+        let deductedQty = 0;
+        let inventoryRef = null;
+        let currentQty = 0;
+        if (foundProduct && foundProduct.id) {
+          inventoryRef = doc(db, 'inventory', foundProduct.id);
           const inventorySnap = await tx.get(inventoryRef);
-          if (!inventorySnap.exists()) return;
-          const currentQty = inventorySnap.data().quantity || 0;
-          tx.update(inventoryRef, {
-            quantity: Math.max(0, currentQty - Number(newReturn.quantity)),
-            updatedAt: serverTimestamp()
-          });
-        });
-      }
+          if (inventorySnap.exists()) {
+            currentQty = Number(inventorySnap.data().quantity) || 0;
+            deductedQty = Math.min(currentQty, want);
+          } else inventoryRef = null;
+        }
+        tx.set(returnRef, { ...returnData, deductedQty, deductedInventoryId: inventoryRef && deductedQty > 0 ? foundProduct.id : null });
+        if (inventoryRef && deductedQty > 0) tx.update(inventoryRef, { quantity: currentQty - deductedQty, updatedAt: serverTimestamp() });
+      });
       
       await logUserActivity(appUser, 'إضافة مرتجع', `إضافة مرتجع: ${newReturn.productName} (${newReturn.serialNumber}) - ${reasonLabels[newReturn.reason]}`);
       
@@ -251,6 +254,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
   // ========== الموافقة على المرتجع ==========
   // ========== الموافقة على المرتجع ==========
 const handleApproveReturn = async (returnId) => {
+    if (!requirePerm(appUser, 'manageReturns')) return;
   if (!approveData.toWarehouse) {
     showError("يرجى اختيار المخزن المستهدف");
     return;
@@ -271,6 +275,7 @@ const handleApproveReturn = async (returnId) => {
     const productName = returnData.productName;
     const price = returnData.price || 0;
     
+    const batch = writeBatch(db);
     // ✅ 1. مرتجع جديد - قطع غيار (يضاف للمخزن المستهدف)
     if (reason === 'new_spare_parts') {
       // البحث عن المنتج في المخزن المستهدف
@@ -278,21 +283,20 @@ const handleApproveReturn = async (returnId) => {
         collection(db, 'inventory'),
         where('serialNumber', '==', serialNumber),
         where('warehouseId', '==', approveData.toWarehouse),
-        where('isDeleted', '==', false)
+        limit(10)
       );
-      const targetSnap = await getDocs(targetQ);
+      const targetDocs = (await getDocs(targetQ)).docs.filter((d) => d.data().isDeleted !== true);
       
-      // ✅ التصحيح: استخدام size بدلاً من empty
-      if (targetSnap.size > 0) {
+      if (targetDocs.length > 0) {
         // ✅ إضافة الكمية للمنتج الموجود
-        const targetItem = targetSnap.docs[0];
-        await updateDoc(targetItem.ref, {
+        const targetItem = targetDocs[0];
+        batch.update(targetItem.ref, {
           quantity: increment(quantity),
           updatedAt: serverTimestamp()
         });
       } else {
         // ✅ إنشاء منتج جديد في المخزن المستهدف
-        await addDoc(collection(db, 'inventory'), {
+        batch.set(doc(collection(db, 'inventory')), {
           serialNumber: serialNumber,
           name: productName,
           price: price,
@@ -314,7 +318,7 @@ const handleApproveReturn = async (returnId) => {
     // ✅ 2. مرتجع تالف بالضمان (يضاف لمخزن المرتجعات فقط)
     else if (reason === 'defective_warranty') {
       // ✅ إضافة المنتج لمخزن المرتجعات فقط (لا يضاف لأي مخزن آخر)
-      await addDoc(collection(db, 'returnsWarehouse'), {
+      batch.set(doc(collection(db, 'returnsWarehouse')), {
         serialNumber: serialNumber,
         name: productName,
         originalInvoice: returnData.originalInvoice || '',
@@ -335,7 +339,7 @@ const handleApproveReturn = async (returnId) => {
     // ✅ 3. مرتجع جديد تالف - قطع غيار (يضاف لمخزن المرتجعات فقط)
     else if (reason === 'new_defective_spare_parts') {
       // ✅ إضافة المنتج لمخزن المرتجعات فقط
-      await addDoc(collection(db, 'returnsWarehouse'), {
+      batch.set(doc(collection(db, 'returnsWarehouse')), {
         serialNumber: serialNumber,
         name: productName,
         originalInvoice: returnData.originalInvoice || '',
@@ -354,13 +358,16 @@ const handleApproveReturn = async (returnId) => {
     }
     
     // ✅ تحديث حالة المرتجع
-    await updateDoc(returnRef, {
+    batch.update(returnRef, {
       status: 'approved',
       approvedBy: appUser.name,
       approvedAt: serverTimestamp(),
       toWarehouse: approveData.toWarehouse,
-      notes: approveData.notes || returnData.notes
+      notes: approveData.notes || returnData.notes || ''
     });
+    // 🛠️ المخزون + حالة المرتجع بيتكتبوا مع بعض: قبل كده لو حفظ الحالة فشل بعد ما الكمية اتضافت،
+    // المرتجع يرجع "معلّق" ولما يتوافق عليه تاني الكمية تتضاف مرتين
+    await batch.commit();
     
     await logUserActivity(appUser, 'موافقة على مرتجع', `تمت الموافقة على مرتجع ${productName} (${serialNumber}) - ${returnData.reasonLabel}`);
     
@@ -378,6 +385,7 @@ const handleApproveReturn = async (returnId) => {
 
   // ========== رفض المرتجع ==========
   const handleRejectReturn = async (returnId) => {
+    if (!requirePerm(appUser, 'manageReturns')) return;
     const confirmed = await showConfirm(
       'تأكيد الرفض',
       'هل أنت متأكد من رفض هذا المرتجع؟ سيتم إلغاؤه نهائياً.'
@@ -402,7 +410,8 @@ const handleApproveReturn = async (returnId) => {
         const sourceSnap = await getDoc(sourceRef);
         if (sourceSnap.exists()) {
           await updateDoc(sourceRef, {
-            quantity: increment(returnData.quantity || 1),
+            // الكمية اللي اتخصمت فعلاً وقت التسجيل (المرتجعات القديمة: الكمية كلها زي الأول)
+            quantity: increment(returnData.deductedQty ?? (returnData.quantity || 1)),
             updatedAt: serverTimestamp()
           });
         }

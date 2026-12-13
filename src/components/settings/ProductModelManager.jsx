@@ -10,7 +10,7 @@ import {
   Tag
 } from 'lucide-react';
 import { db } from '../../firebase/config';
-import { showConfirm, showError, showSuccess } from '../../utils/alerts';
+import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alerts';
 import { resolveProductCode } from '../../utils/productCodeLookup';
 
 export function ProductModelManager() {
@@ -43,8 +43,8 @@ export function ProductModelManager() {
     const timer = setTimeout(() => { cleanup = (() => {
     const current = subFaults.find(f => f.id === selectedSubFaultId);
     setProductCodeInput(current?.productCode || '');
-    setMatchedItem(null);
-    setMatchStatus(null);
+    setMatchedItem(current?.linkedSerial ? { id: 'linked', name: current.linkedItemName || '-', serialNumber: current.linkedSerial, price: '-', quantity: '-' } : null);
+    setMatchStatus(current?.linkedSerial ? 'linked' : null);
     setMatchCandidates([]);
   })(); }, 0);
     return () => { clearTimeout(timer); if (typeof cleanup === 'function') cleanup(); };
@@ -61,9 +61,16 @@ export function ProductModelManager() {
     setSearchingMatch(true);
     try {
       const res = await resolveProductCode(codeValue.trim(), 'main');
-      setMatchStatus(res.status);
-      setMatchCandidates(res.candidates || []);
-      setMatchedItem(res.item || false);
+      // "unique" (الكود جزء من اسم صنف واحد) تخمين → بيتعرض كاقتراح لازم يتأكد بضغطة "اختار"
+      if (res.status === 'unique') {
+        setMatchStatus('ambiguous');
+        setMatchCandidates([res.item]);
+        setMatchedItem(false);
+      } else {
+        setMatchStatus(res.status);
+        setMatchCandidates(res.candidates || []);
+        setMatchedItem(res.item || false);
+      }
     } catch {
       showError('فشل البحث في المخزون');
     }
@@ -74,8 +81,22 @@ export function ProductModelManager() {
     if (!selectedSubFaultId) return;
     setSavingProductCode(true);
     try {
-      await updateDoc(doc(db, 'subFaultCodes', selectedSubFaultId), { productCode: productCodeInput.trim() });
-      showSuccess('تم حفظ كود المنتج بنجاح');
+      // 🆕 ربط ثابت: بنحفظ سيريال الصنف اللي اتأكد (linkedSerial) جنب الكود، والتذاكر بتربط بيه بالظبط
+      // بدل ما تدوّر بالنص كل مرة (اللي كان ساعات يجيب قطعة تانية أو منتج مختلف).
+      const code = productCodeInput.trim();
+      let item = matchedItem || null;
+      if (code && matchedItem === null) {
+        const res = await resolveProductCode(code, 'main');
+        if (res.status === 'exact') item = res.item;
+      }
+      await updateDoc(doc(db, 'subFaultCodes', selectedSubFaultId), {
+        productCode: code,
+        linkedSerial: code && item ? String(item.serialNumber || '') : '',
+        linkedItemName: code && item ? String(item.name || '') : '',
+      });
+      if (!code) showSuccess('اتشال كود المنتج من كود العطل');
+      else if (item) showSuccess(`تم الحفظ — كود العطل مربوط ثابت بـ «${item.name}» (${item.serialNumber})`);
+      else showInfo('اتحفظ الكود، بس مش مربوط بصنف مؤكد — التذاكر هتعرض اقتراحات بدل الربط التلقائي. دوس "معاينة" واختار الصنف.');
     } catch {
       showError('فشل حفظ كود المنتج');
     }
@@ -353,7 +374,7 @@ export function ProductModelManager() {
                   <button onClick={() => setSelectedSubFaultId(f.id)} className="flex-1 text-right min-w-[140px]">
                     <span className="font-mono font-bold">{f.code}</span> – {f.description}
                     {f.productCode && (
-                      <span className="block text-[10px] text-rose-500 dark:text-rose-400 font-mono mt-0.5">كود المنتج: {f.productCode}</span>
+                      <span className="block text-[10px] text-rose-500 dark:text-rose-400 font-mono mt-0.5">كود المنتج: {f.productCode} {f.linkedSerial ? `✓ ${f.linkedItemName || f.linkedSerial}` : '⚠️ غير مربوط بصنف مؤكد'}</span>
                     )}
                   </button>
                   <button onClick={() => deleteSubFault(f.id)} className="text-rose-500 p-2">🗑️</button>
@@ -403,16 +424,20 @@ export function ProductModelManager() {
                 <div>
                   <span className="font-bold">{matchedItem.name}</span>
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-mono block">{matchedItem.serialNumber}</span>
-                  <span className="text-[10px] text-emerald-700 dark:text-emerald-300">{matchStatus === 'exact' ? 'تطابق مؤكد - هيتربط تلقائياً' : 'الكود جزء من اسم/سيريال صنف واحد فقط - هيتربط تلقائياً'}</span>
+                  <span className="text-[10px] text-emerald-700 dark:text-emerald-300">{matchStatus === 'picked' ? 'إنت اخترته — دوس "حفظ" عشان يتربط ثابت' : matchStatus === 'linked' ? 'مربوط ثابت — التذاكر بتربط القطعة دي بالظبط' : 'تطابق مؤكد — دوس "حفظ" عشان يتربط ثابت'}</span>
                 </div>
-                <span className="text-emerald-700 dark:text-emerald-300 font-bold">{matchedItem.price} ج - متاح: {matchedItem.quantity}</span>
+                {matchStatus !== 'linked' && <span className="text-emerald-700 dark:text-emerald-300 font-bold">{matchedItem.price} ج - متاح: {matchedItem.quantity}</span>}
               </div>
             )}
             {matchedItem === false && matchStatus === 'ambiguous' && (
               <div className="bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-xl p-3 text-xs text-amber-800 dark:text-amber-300 space-y-1">
-                <p className="font-bold">الكود ينطبق على أكتر من صنف - مش هيتربط تلقائياً. اكتب السيريال الدقيق للصنف المطلوب:</p>
-                {matchCandidates.slice(0, 5).map(c => (
-                  <p key={c.id} className="font-mono">{c.name} — {c.serialNumber}</p>
+                <p className="font-bold">الكود مش مطابق لصنف واحد بشكل مؤكد — اختار الصنف الصح وبعدين "حفظ":</p>
+                {matchCandidates.slice(0, 8).map(c => (
+                  <div key={c.id} className="flex items-center justify-between gap-2">
+                    <p className="font-mono">{c.name} — {c.serialNumber} {c.warehouseId && c.warehouseId !== 'main' ? `(${c.warehouseId})` : ''}</p>
+                    <button type="button" className="px-2 py-1 rounded-lg bg-amber-600 text-white font-bold"
+                      onClick={() => { setMatchedItem(c); setMatchStatus('picked'); setMatchCandidates([]); }}>اختار</button>
+                  </div>
                 ))}
               </div>
             )}

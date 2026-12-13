@@ -4,7 +4,8 @@
 //   TURSO_AUTH_TOKEN     توكن الداتا بيز من Turso
 //   SESSION_SECRET       (اختياري) مفتاح توقيع جلسات الدخول — لو مش موجود بيتعمل من TURSO_AUTH_TOKEN
 //   FIREBASE_SERVICE_ACCOUNT (اختياري) JSON حساب الخدمة — لإشعارات الموبايل (Push)
-import { changes, commit, DbError, ensureSchema, getDocs, runAggregate, runQuery } from './dbCore.js';
+import { changes, commit, DbError, ensureSchema, getDocs, kvGet, kvSet, runAggregate, runQuery, topColl } from './dbCore.js';
+import { createHash } from 'node:crypto';
 import { createTursoClient } from './turso.js';
 import { verifySession } from './session.js';
 import { authorizePublic, forgetEmployee, isPublicGet, loadEmployee, makeAuthorizer } from './rules.js';
@@ -25,6 +26,48 @@ export async function connection(env) {
 }
 
 const STATUS = { 'permission-denied': 403, unauthenticated: 401, 'not-found': 404, aborted: 409, 'invalid-argument': 400, 'failed-precondition': 412, 'resource-exhausted': 429, unavailable: 503 };
+
+// 🛡️ عزل الفروع في القراءة: قبل كده أي موظف مسجّل دخول يقدر يقرا فواتير ومصروفات كل الفروع
+// (الشاشات بتفلتر، بس الطلب نفسه كان بيرجّع كل حاجة). دلوقتي الفواتير والمصروفات بترجع لفرع الموظف بس،
+// إلا لو معاه «كل المخازن» أو «كل الفواتير» أو «المالية»، أو دوره محاسب/كول سنتر (محتاجين سجل العميل كامل).
+const SCOPED_READS = { transactions: 'warehouseId', expenses: 'warehouseId' };
+export function readScope(emp) {
+  if (!emp || emp.role === 'admin' || ['accountant', 'call_center'].includes(emp.role)) return null;
+  const p = emp.permissions || {};
+  if (p.viewAllWarehouses || p.viewAllInvoices || p.viewFinance || p.manageFinance) return null;
+  return emp.assignedWarehouseId || 'main';
+}
+export function scopeQuery(q, emp) {
+  const out = { ...(q || {}) };
+  delete out.__scope;
+  const wh = readScope(emp);
+  const coll = out.group || topColl(out.parent);
+  const isTop = out.group || String(out.parent || '').split('/').filter(Boolean).length === 1;
+  if (wh && SCOPED_READS[coll] && isTop) out.__scope = { f: SCOPED_READS[coll], v: wh };
+  return out;
+}
+function scopeGet(json, emp) {
+  const wh = readScope(emp);
+  if (!wh) return json;
+  const r = JSON.parse(json);
+  r.docs = (r.docs || []).filter((d) => {
+    const segs = String(d.p).split('/');
+    const f = segs.length === 2 ? SCOPED_READS[segs[0]] : null;
+    return !f || (d.d?.[f] || 'main') === wh;
+  });
+  return JSON.stringify(r);
+}
+
+async function throttlePublic(c, ip) {
+  const hour = Math.floor(Date.now() / 3600000); const day = Math.floor(Date.now() / 86400000);
+  const kIp = `pubreq:${createHash('sha256').update(String(ip || 'unknown')).digest('hex').slice(0, 24)}:${hour}`;
+  const kAll = `pubreq:all:${day}`;
+  const [nIp, nAll] = [Number(await kvGet(c, kIp)) || 0, Number(await kvGet(c, kAll)) || 0];
+  if (nIp >= 5) throw new DbError('resource-exhausted', 'طلبات كتير من نفس الجهاز — حاول كمان ساعة أو كلّمنا تليفونيًا');
+  if (nAll >= 300) throw new DbError('resource-exhausted', 'استقبال الطلبات أونلاين واقف النهارده — كلّمنا تليفونيًا');
+  await kvSet(c, kIp, nIp + 1, 3600000);
+  await kvSet(c, kAll, nAll + 1, 86400000);
+}
 
 /** الموظف من التذكرة (أو null لو مفيش / منتهية / الحساب موقوف) */
 export async function sessionEmployee(c, authHeader, env) {
@@ -49,15 +92,18 @@ export async function handleDbRequest(body, authHeader, env = process.env, ctx =
       // صفحات العملاء العامة بس (تقييم / حجز)
       if (b.op === 'get' && (b.paths || []).length === 1 && isPublicGet(String(b.paths[0]))) return ok(await getDocs(c, [String(b.paths[0])]));
       if (b.op === 'commit' && !(b.reads || []).length) {
+        // 🛡️ صفحة الحجز أونلاين من غير دخول كانت تقبل طلبات بلا حد (أي حد يقدر يغرق السيستم بطلبات وهمية
+        // ويستهلك حصة الكتابة المجانية). دلوقتي: 5 طلبات حجز لكل جهاز/IP في الساعة و300 في اليوم للسيستم كله.
+        if ((b.writes || []).some((w) => String(w.path || '').startsWith('serviceRequests/'))) await throttlePublic(c, ctx.ip);
         const r = await commit(c, { writes: b.writes || [], id: b.id || null }, { authorize: authorizePublic });
         return ok(JSON.stringify({ ok: true, seq: r.seq }));
       }
       throw new DbError('unauthenticated', 'لازم تسجيل دخول صالح');
     }
     switch (b.op) {
-      case 'get': return ok(await getDocs(c, (b.paths || []).map(String)));
-      case 'query': return ok(await runQuery(c, b.q || {}));
-      case 'aggregate': return ok(JSON.stringify({ data: await runAggregate(c, b.q || {}, b.spec || {}) }));
+      case 'get': return ok(scopeGet(await getDocs(c, (b.paths || []).map(String)), emp));
+      case 'query': return ok(await runQuery(c, scopeQuery(b.q, emp)));
+      case 'aggregate': return ok(JSON.stringify({ data: await runAggregate(c, scopeQuery(b.q, emp), b.spec || {}) }));
       case 'commit': {
         const r = await commit(c, { writes: b.writes || [], reads: b.reads || [], id: b.id || null }, { authorize: makeAuthorizer(emp), actor: emp });
         if (r.events?.length) {

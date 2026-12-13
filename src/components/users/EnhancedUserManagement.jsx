@@ -20,7 +20,7 @@ import {
 import { DASHBOARD_WIDGETS } from '../../constants/dashboard';
 import { ALL_PERMISSIONS, ROLE_DEFAULT_PERMISSIONS, USER_ROLES } from '../../constants/roles';
 import { db } from '../../firebase/config';
-import { OPT_OUT } from '../../utils/permissions';
+import { OPT_OUT, PERMS_VERSION, canDo, pendingActionConflicts, requirePerm } from '../../utils/permissions';
 import { adminPasswordChanged, authErrorMessage, provisionEmployeeAccount, secureAccountsEnabled } from '../../utils/secureAuth';
 import { recordAudit } from '../../utils/audit';
 import { logUserActivity } from '../../utils/activityLog';
@@ -188,6 +188,8 @@ const WARRANTY_PERIODS = [
      const newPass = String(editingUser.newPass || '');
      const oldEmail = String(usersList.find(u => u.id === editingUser.id)?.email || '').toLowerCase();
      const emailChanged = appUser.role === 'admin' && newEmail !== oldEmail;
+     const prevWh = usersList.find(u => u.id === editingUser.id)?.assignedWarehouseId || 'main';
+     if ((editingUser.assignedWarehouseId || 'main') !== prevWh && !requirePerm(appUser, 'assignUsersToWarehouse')) return;
      if (appUser.role === 'admin') {
        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) { showError('البريد الإلكتروني غير صحيح'); return; }
        if (newPass && newPass.length < 6) { showError('كلمة السر لازم تكون 6 حروف على الأقل'); return; }
@@ -284,6 +286,7 @@ const WARRANTY_PERIODS = [
             assignedWarehouseId: newUser.assignedWarehouseId,
             maintenanceCenter: newUser.maintenanceCenter || '',
             permissions: defaultPermissions,
+            permsVersion: PERMS_VERSION,
             isDisabled: false,
             createdAt: serverTimestamp(),
             lastLogin: null,
@@ -363,7 +366,7 @@ const WARRANTY_PERIODS = [
     if (!permissionsUser) return;
     setGlobalLoading(true);
     try {
-      const permPatch = { permissions: permissionsUser.permissions, limits: permissionsUser.limits || {} };
+      const permPatch = { permissions: permissionsUser.permissions, limits: permissionsUser.limits || {}, permsVersion: PERMS_VERSION };
       await updateDoc(doc(db, 'employees', permissionsUser.id), permPatch);
       recordAudit({ coll: 'employees', docId: permissionsUser.id, label: `تعديل صلاحيات ${permissionsUser.name}`, before: usersList.find((u) => u.id === permissionsUser.id), patch: permPatch, user: appUser });
       await logUserActivity(appUser, 'تعديل صلاحيات', `تعديل صلاحيات المستخدم: ${permissionsUser.name}`);
@@ -793,6 +796,25 @@ const WARRANTY_PERIODS = [
               </select>
             </div>
             
+            {/* 🔐 صلاحيات كانت مقفولة على الورق بس (مش متشيّكة) والموظف بيستخدمها فعلاً — هتتقفل بجد أول ما تحفظ */}
+            {(() => {
+              const conflicts = pendingActionConflicts(permissionsUser.permissions || {}, permissionsUser.permsVersion);
+              if (!conflicts.length) return null;
+              return (
+                <div className="mb-6 bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 rounded-xl p-4 text-sm">
+                  <p className="font-bold text-rose-700 dark:text-rose-300 mb-1">⚠️ انتبه قبل الحفظ</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mb-2">
+                    الصلاحيات دي مقفولة عند {permissionsUser.name} بس كانت شغالة معاه لأن السيستم مكانش بيشيّكها. من التحديث ده بقت بتتطبق فعلاً، فأول ما تحفظ هتتقفل عليه:
+                  </p>
+                  <p className="text-xs font-bold mb-3">{conflicts.map(c => c.label).join('، ')}</p>
+                  <button type="button" className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold"
+                    onClick={() => setPermissionsUser({ ...permissionsUser, permissions: { ...permissionsUser.permissions, ...Object.fromEntries(conflicts.map(c => [c.key, true])) } })}>
+                    سيبهاله مفتوحة (فعّلهم)
+                  </button>
+                </div>
+              );
+            })()}
+
             {/* 🔑 حدود أدق للموظف (فاضي = من غير حد) */}
             <div className="mb-6 bg-amber-50/60 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-xl p-4 grid sm:grid-cols-3 gap-3">
               <h5 className="sm:col-span-3 font-bold text-amber-700 dark:text-amber-300 text-sm">حدود إضافية</h5>
@@ -1090,7 +1112,7 @@ const WARRANTY_PERIODS = [
                      'القسم': u.department || '-',
                      'الوظيفة': u.jobTitle || '-',
                      'تاريخ التعيين': u.hireDate || '-',
-                     'آخر دخول': u.lastLogin ? formatDate(u.lastLogin) : '-',
+                     'آخر دخول': canDo(appUser, 'viewLoginHistory') ? (u.lastLogin ? formatDate(u.lastLogin) : '-') : '—',
                      'عدد الصلاحيات': Object.values(u.permissions || {}).filter(Boolean).length
                    }));
                    if (exportToExcel(exportData, `Users_${new Date().toISOString().split('T')[0]}`, 'المستخدمين')) {
@@ -1178,7 +1200,7 @@ const WARRANTY_PERIODS = [
                               }
                           </td>
                           <td className="p-5 text-center text-[10px] text-slate-500 dark:text-slate-400">
-                            {u.lastLogin ? formatDate(u.lastLogin) : '-'}
+                            {canDo(appUser, 'viewLoginHistory') ? (u.lastLogin ? formatDate(u.lastLogin) : '-') : '—'}
                           </td>
                           <td className="p-5 text-center font-bold">
                             <span className="bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 px-2 py-1 rounded-lg text-xs">

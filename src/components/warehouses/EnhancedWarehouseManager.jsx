@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
-  collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query, where, serverTimestamp, writeBatch
+  collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query, where, serverTimestamp, writeBatch, limit, runTransaction
 } from 'firebase/firestore';
+import { txAmount } from '../../utils/money';
 import {
   Package,
   Users,
@@ -19,7 +20,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../firebase/config';
 import { logUserActivity } from '../../utils/activityLog';
-import { showConfirm, showError, showSuccess } from '../../utils/alerts';
+import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alerts';
 import { formatDate } from '../../utils/format';
 import { getRoleColor, getRoleIcon } from '../../utils/roleHelpers';
 
@@ -81,7 +82,9 @@ export function EnhancedWarehouseManager({ warehouses, appUser, setGlobalLoading
            const categories = new Set(invData.map(item => item.category).filter(Boolean));
            const monthlySales = transSnap.docs.reduce((sum, doc) => {
              const data = doc.data();
-             return sum + (data.finalTotal || data.total || 0);
+             // 🛠️ المبيعات بس (من غير أي نوع معاملة تاني) وبنفس تعريف الإجمالي في التقارير
+             if (data.type && data.type !== 'sell') return sum;
+             return sum + txAmount(data);
            }, 0);
            
            setWarehouseStats({
@@ -216,16 +219,29 @@ export function EnhancedWarehouseManager({ warehouses, appUser, setGlobalLoading
   .map(id => inventory.find(i => i.id === id))
   .filter(Boolean);
 
+// 🛠️ لو الصنف موجود أصلاً في الفرع المستهدف، النقل كان بيعمل نسختين لنفس السيريال في نفس المخزن
+// (والربط والبيع بعد كده ياخدوا أي واحدة فيهم فالأرصدة تلخبط). دلوقتي الكمية بتتضاف للموجود.
+let merged = 0;
 for (const item of itemsToTransfer) {
-
   const itemRef = doc(db, 'inventory', item.id);
-
-  await updateDoc(itemRef, {
-    warehouseId: transferData.toWarehouse,
-    updatedAt: serverTimestamp()
+  if (item.warehouseId === transferData.toWarehouse) continue;
+  const destSnap = await getDocs(query(collection(db, 'inventory'), where('serialNumber', '==', item.serialNumber), where('warehouseId', '==', transferData.toWarehouse), limit(5)));
+  const dest = destSnap.docs.find((d) => d.data().isDeleted !== true && d.id !== item.id);
+  await runTransaction(db, async (tx) => {
+    const src = await tx.get(itemRef);
+    if (!src.exists()) return;
+    const qty = Number(src.data().quantity) || 0;
+    if (dest) {
+      const d = await tx.get(dest.ref);
+      tx.update(dest.ref, { quantity: (Number(d.data()?.quantity) || 0) + qty, updatedAt: serverTimestamp() });
+      tx.update(itemRef, { quantity: 0, isDeleted: true, mergedInto: dest.id, updatedAt: serverTimestamp() });
+      merged += 1;
+    } else {
+      tx.update(itemRef, { warehouseId: transferData.toWarehouse, updatedAt: serverTimestamp() });
+    }
   });
-
 }
+if (merged) showInfo(`${merged} صنف كان موجود في الفرع المستهدف — الكمية اتضافت عليه`);
 
     await logUserActivity(
       appUser,

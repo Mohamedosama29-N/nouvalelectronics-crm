@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, serverTimestamp, Timestamp, where
 } from 'firebase/firestore';
+import { txAmount } from '../../utils/money';
 import {
   Wallet,
   TrendingUp,
@@ -19,6 +20,7 @@ import { isDateLocked, LOCKED_MESSAGE } from '../../utils/periodLock';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatDate } from '../../utils/format';
 import { ymdLocal } from '../../utils/localDate';
+import { DB_IS_TURSO, callServerFn } from '../../utils/serverSession';
 
 const EXPENSE_CATEGORIES = [
   'إيجار', 'رواتب', 'كهرباء ومرافق', 'صيانة', 'نقل وشحن', 'تسويق', 'أخرى'
@@ -54,6 +56,7 @@ export function FinanceManager({ appUser, systemSettings }) {
   const [loading, setLoading] = useState(true);
   const [revenue, setRevenue] = useState(0);
   const [refunds, setRefunds] = useState(0);
+  const [maintenance, setMaintenance] = useState(0);
   const [expenses, setExpenses] = useState([]);
   const [dailyRevenue, setDailyRevenue] = useState([]);
 
@@ -84,13 +87,18 @@ export function FinanceManager({ appUser, systemSettings }) {
       const dailyTotals = {};
       salesSnap.docs.forEach((d) => {
         const data = d.data();
-        const amount = Number(data.finalTotal || data.total || 0);
+        const amount = txAmount(data);
         totalRevenue += amount;
         const date = data.timestamp?.toDate?.() || new Date(data.timestamp);
         const dateStr = ymdLocal(date);
         dailyTotals[dateStr] = (dailyTotals[dateStr] || 0) + amount;
       });
       setRevenue(totalRevenue);
+      // 🆕 إيرادات الصيانة (فلوس اتقبضت على التذاكر) — مكانتش داخلة في المالية خالص
+      try {
+        const m = DB_IS_TURSO ? await callServerFn('maintenanceRevenue', { from: ymdLocal(startDate), to: ymdLocal(new Date()) }) : { total: 0 };
+        setMaintenance(Number(m?.total) || 0);
+      } catch (e) { console.warn('maintenance revenue', e); setMaintenance(0); }
       setDailyRevenue(
         Object.entries(dailyTotals)
           .sort(([a], [b]) => a.localeCompare(b))
@@ -99,12 +107,13 @@ export function FinanceManager({ appUser, systemSettings }) {
 
       // المرتجعات الموافق عليها (بتتخصم من صافي الإيرادات لأنها مش بتتسجل
       // كمعاملة سالبة في 'transactions' - راجعنا الكود اتأكدنا من كده)
+      const scopedWh = appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses ? (appUser.assignedWarehouseId || 'main') : null;
       let returnsQuery = query(
         collection(db, 'returns'),
         where('status', '==', 'approved'),
         where('createdAt', '>=', startTs)
       );
-      const returnsSnap = await getDocs(returnsQuery);
+      const returnsSnap = { docs: (await getDocs(returnsQuery)).docs.filter((d) => !scopedWh || (d.data().fromWarehouse || 'main') === scopedWh) };
       let totalRefunds = 0;
       returnsSnap.docs.forEach((d) => {
         const data = d.data();
@@ -119,7 +128,8 @@ export function FinanceManager({ appUser, systemSettings }) {
         orderBy('date', 'desc')
       );
       const expensesSnap = await getDocs(expensesQuery);
-      setExpenses(expensesSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      // 🛠️ موظف الفرع كان بيشوف إيرادات فرعه بس قصاد مصروفات الشركة كلها — فالربح يطلع بالسالب
+      setExpenses(expensesSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => !scopedWh || (x.warehouseId || 'main') === scopedWh));
     } catch (error) {
       console.error(error);
       showError('حصل خطأ أثناء تحميل البيانات المالية');
@@ -137,7 +147,9 @@ export function FinanceManager({ appUser, systemSettings }) {
   }, [loadFinanceData]);
 
   const totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-  const netProfit = revenue - refunds - totalExpenses;
+  // 🛠️ "المرتجعات" هنا مرتجعات قطع غيار للمخزن (حركة مخزون) مش فلوس اترجعت لعميل،
+  // فكانت بتتخصم من الربح غلط. بتتعرض للعلم بس.
+  const netProfit = revenue + maintenance - totalExpenses;
 
   const expensesByCategory = EXPENSE_CATEGORIES.map((cat) => ({
     name: cat,
@@ -237,10 +249,11 @@ export function FinanceManager({ appUser, systemSettings }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
               <div className="flex items-center gap-2 text-emerald-600 mb-2"><TrendingUp size={18}/> <span className="text-xs font-bold">الإيرادات</span></div>
-              <p className="text-2xl font-black text-slate-800 dark:text-white">{revenue.toLocaleString()} ج</p>
+              <p className="text-2xl font-black text-slate-800 dark:text-white">{(revenue + maintenance).toLocaleString()} ج</p>
+              <p className="text-[11px] text-slate-500 mt-1">مبيعات {revenue.toLocaleString()} ج · صيانة {maintenance.toLocaleString()} ج</p>
             </div>
             <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
-              <div className="flex items-center gap-2 text-amber-600 mb-2"><TrendingDown size={18}/> <span className="text-xs font-bold">المرتجعات</span></div>
+              <div className="flex items-center gap-2 text-amber-600 mb-2"><TrendingDown size={18}/> <span className="text-xs font-bold">قيمة مرتجعات القطع (حركة مخزون — مش بتتخصم)</span></div>
               <p className="text-2xl font-black text-slate-800 dark:text-white">{refunds.toLocaleString()} ج</p>
             </div>
             <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">

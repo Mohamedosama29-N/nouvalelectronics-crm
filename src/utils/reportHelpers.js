@@ -1,7 +1,7 @@
 // دوال حساب مقارنة الأشهر (منفصلة عن الواجهة عشان تتختبر)
 
 const toDate = (ts) => (ts?.toDate ? ts.toDate() : ts ? new Date(ts) : null);
-const amountOf = (t) => Number(t.finalTotal || t.total || 0);
+import { txAmount as amountOf } from './money';
 
 // "2026-10" → بداية ونهاية الشهر (بالتوقيت المحلي)
 export function monthRange(ym) {

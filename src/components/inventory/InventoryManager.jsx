@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  collection, addDoc, getDocs, doc, updateDoc, query, where, serverTimestamp, orderBy, limit, writeBatch, startAfter, getCountFromServer
+  collection, addDoc, getDocs, doc, updateDoc, query, where, serverTimestamp, orderBy, limit, writeBatch, startAfter, getCountFromServer, increment
 } from 'firebase/firestore';
 import * as FS from 'firebase/firestore';
 import { DB_IS_TURSO } from '../../utils/serverSession';
@@ -28,7 +28,7 @@ import { VirtualTable } from '../common/VirtualTable';
 import { BarcodeScannerModal } from '../common/BarcodeScannerModal';
 import { ItemMovementModal } from './ItemMovementModal';
 import { db } from '../../firebase/config';
-import { canSeeCost } from '../../utils/permissions';
+import { canSeeCost, requirePerm } from '../../utils/permissions';
 import { recordAudit } from '../../utils/audit';
 import { useDebounce } from '../../hooks/useDebounce';
 import { tagManager } from '../../utils/TagManager';
@@ -55,6 +55,18 @@ export function InventoryManager({ appUser, warehouses, setGlobalLoading, wareho
     return hit ? hit.id : null;
   };
   const [items, setItems] = useState([]);
+  // 🆕 أصناف رصيدها بالسالب (السيرفر بيعلّم عليها) — غالبًا بيع من غير نت اتزامن بعد ما الكمية خلصت
+  const [negativeStock, setNegativeStock] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    const scoped = !(appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses);
+    const cons = [where('stockNegative', '==', true)];
+    if (scoped) cons.push(where('warehouseId', '==', appUser?.assignedWarehouseId || 'main'));
+    getDocs(query(collection(db, 'inventory'), ...cons, limit(50)))
+      .then((snap) => { if (alive) setNegativeStock(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => Number(x.quantity) < 0)); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [appUser?.role, appUser?.assignedWarehouseId, appUser?.permissions?.viewAllWarehouses]);
   const [movementItem, setMovementItem] = useState(null);
   const [showScanner, setShowScanner] = useState(false);
   const [search, setSearch] = useState('');
@@ -468,24 +480,21 @@ useEffect(() => {
   };
 
   // دالة التحقق من السيريال
-  const checkSerialAvailability = async (serial) => {
-
-  const normalized = normalizeSerial(serial);
-
-  const q = query(
-    collection(db,'inventory'),
-    where('serialNumber','==',normalized),
-    where('isDeleted','==',false)
-  );
-
-  const snap = await getDocs(q);
-
-  return snap.empty;
-
-};
+  // 🛠️ (1) كان بيدوّر بالسيريال على كل المخازن: صنف موجود في الرئيسي مكانش ينفع يتضاف لفرع (والتحويل
+  // نفسه بيعمل نفس السيريال في الفرع) — دلوقتي التكرار الممنوع هو نفس السيريال في نفس المخزن.
+  // (2) السيريالات القديمة المتخزنة بحروف كبيرة ("AB12") مكانتش بتتلاقي، فيتعمل صنف مكرر.
+  // (3) الأصناف اللي مالهاش isDeleted كانت بتتجاهل.
+  const checkSerialAvailability = async (serial, warehouseId) => {
+    const normalized = normalizeSerial(serial);
+    const raw = String(serial ?? '').trim();
+    const vals = [...new Set([normalized, raw, raw.toUpperCase()])].filter(Boolean);
+    const snap = await getDocs(query(collection(db, 'inventory'), where('serialNumber', 'in', vals), limit(50)));
+    return !snap.docs.some((d) => d.data().isDeleted !== true && (d.data().warehouseId || 'main') === (warehouseId || 'main'));
+  };
 
   // دالة الاستيراد المحسنة مع Web Worker
   const handleImportConfirm = async () => {
+    if (!requirePerm(appUser, 'importInventoryCSV')) return;
     if (importData.length === 0) return;
 
     setShowImportModal(false);
@@ -635,6 +644,7 @@ useEffect(() => {
 
   // دالة معالجة الملف المحسنة
   const handleFileSelect = (e) => {
+    if (!requirePerm(appUser, 'importInventoryCSV')) { if (e?.target) e.target.value = ''; return; }
     const file = e.target.files[0];
     if (!file) return;
 
@@ -809,6 +819,7 @@ useEffect(() => {
   // دالة الإضافة المحسنة
   const handleAdd = async (e) => {
     e.preventDefault();
+    if (!requirePerm(appUser, 'addInventoryItem')) return;
     
     const errors = validators.inventory(newItem);
     if (errors.length > 0) {
@@ -819,16 +830,16 @@ useEffect(() => {
     setGlobalLoading(true);
     const serial = normalizeSerial(newItem.serialNumber);
     const priceNum = Number(newItem.price) || 0;
-    const qtyNum = Number(newItem.quantity) || 1;
+    // 🛠️ الكمية صفر (صنف مسجّل من غير رصيد) كانت بتتحفظ 1
+    const qtyNum = newItem.quantity === '' || newItem.quantity === undefined || newItem.quantity === null ? 1 : Math.max(0, Math.floor(Number(newItem.quantity) || 0));
 
     try {
-      const isAvailable = await checkSerialAvailability(serial);
+      const warehouseToUse = appUser.permissions?.viewAllWarehouses ? newItem.warehouseId : (appUser.assignedWarehouseId || 'main');
+      const isAvailable = await checkSerialAvailability(serial, warehouseToUse);
       
       if (!isAvailable) {
-        throw new Error("السيريال مستخدم بالفعل في صنف نشط!");
+        throw new Error("السيريال ده موجود بالفعل في نفس المخزن — عدّل كميته بدل ما تضيفه تاني");
       }
-      
-      const warehouseToUse = appUser.permissions?.viewAllWarehouses ? newItem.warehouseId : (appUser.assignedWarehouseId || 'main');
       
       if (newItem.tags && newItem.tags.length > 0) {
         for (const tag of newItem.tags) {
@@ -891,6 +902,7 @@ useEffect(() => {
   };
 
   const handleEdit = async () => {
+    if (!requirePerm(appUser, 'editInventoryItem')) return;
     if (!editingItem) return;
     
     const errors = validators.inventory(editingItem);
@@ -909,15 +921,18 @@ useEffect(() => {
       const originalItem = items.find(i => i.id === id);
       const priceChanged = originalItem && Number(originalItem.price) !== priceNum;
 
+      // 🛠️ الكمية كانت بتتكتب كرقم ثابت من الفورم: لو اتباعت قطعة وانت فاتح التعديل، الحفظ
+      // بيرجّع الرصيد القديم (البيعة تختفي من المخزون). دلوقتي بنكتب الفرق بس (increment).
+      const qtyDelta = qtyNum - (Number(originalItem?.quantity) || 0);
       const invPatch = { 
         name: dataToUpdate.name, 
-        quantity: qtyNum, 
+        ...(originalItem ? (qtyDelta !== 0 ? { quantity: increment(qtyDelta) } : {}) : { quantity: qtyNum }),
         price: priceNum,
         category: dataToUpdate.category,
         location: dataToUpdate.location,
         tags: dataToUpdate.tags,
         notes: dataToUpdate.notes,
-        minStock: Number(dataToUpdate.minStock),
+        minStock: Number.isFinite(Number(dataToUpdate.minStock)) ? Number(dataToUpdate.minStock) : 2,
         // التكلفة بتتغير بس لو اتعدّلت فعلاً (عشان متمسحش متوسط التكلفة اللي اتحسب من أوامر الشراء)
         ...(dataToUpdate.cost !== undefined && dataToUpdate.cost !== '' && canSeeCost(appUser) && Number(dataToUpdate.cost) !== Number(originalItem?.cost) ? { cost: Number(dataToUpdate.cost) || 0, avgCost: Number(dataToUpdate.cost) || 0 } : {}),
         searchKey: normalizeSearch(`${dataToUpdate.name} ${dataToUpdate.serialNumber} ${dataToUpdate.category} ${(dataToUpdate.tags || []).join(' ')}`),
@@ -925,7 +940,7 @@ useEffect(() => {
         updatedAt: serverTimestamp()
       };
       await updateDoc(doc(db, 'inventory', id), invPatch);
-      recordAudit({ coll: 'inventory', docId: id, label: `تعديل الصنف ${dataToUpdate.name} (${dataToUpdate.serialNumber})`, before: originalItem, patch: invPatch, user: appUser });
+      recordAudit({ coll: 'inventory', docId: id, label: `تعديل الصنف ${dataToUpdate.name} (${dataToUpdate.serialNumber})`, before: originalItem, patch: { ...invPatch, ...(qtyDelta !== 0 ? { quantity: qtyNum } : {}) }, user: appUser });
       
       await logUserActivity(appUser, 'تعديل صنف', `تعديل بيانات ${dataToUpdate.name} (S/N: ${dataToUpdate.serialNumber})`);
 
@@ -942,7 +957,7 @@ useEffect(() => {
         i.id === id ? {
           ...i, 
           name: dataToUpdate.name, 
-          quantity: qtyNum, 
+          quantity: (Number(i.quantity) || 0) + qtyDelta, 
           price: priceNum, 
           category: dataToUpdate.category,
           location: dataToUpdate.location,
@@ -998,6 +1013,7 @@ useEffect(() => {
   };
 
   const handleBulkUpdate = async () => {
+    if (!requirePerm(appUser, 'bulkUpdatePrices')) return;
     if (!bulkPercent || bulkPercent === 0) {
       showError("الرجاء إدخال نسبة مئوية صحيحة");
       return;
@@ -1014,11 +1030,15 @@ useEffect(() => {
     setImportProgress({ total: 0, processed: 0, status: 'جاري تحديث الأسعار...' });
     
     try {
-      const q = query(
-        collection(db, 'inventory'), 
-        where('isDeleted', '==', false)
-      );
-      const snap = await getDocs(q);
+      // 🛠️ موظف الفرع اللي معاه الصلاحية كان بيغيّر أسعار كل المخازن — دلوقتي مخزنه بس.
+      // والأصناف القديمة اللي مالهاش isDeleted كانت بتتساب من غير تحديث.
+      const scoped = !(appUser.role === 'admin' || appUser.permissions?.viewAllWarehouses);
+      const q = scoped
+        ? query(collection(db, 'inventory'), where('warehouseId', '==', appUser.assignedWarehouseId || 'main'))
+        : query(collection(db, 'inventory'));
+      const raw = await getDocs(q);
+      const snap = { docs: raw.docs.filter((d) => d.data().isDeleted !== true) };
+      snap.empty = snap.docs.length === 0;
       
       if (snap.empty) {
         showError("لا توجد أصناف للتحديث");
@@ -1204,6 +1224,13 @@ useEffect(() => {
 
   return (
     <div className="space-y-6 text-right" dir="rtl">
+      {negativeStock.length > 0 && (
+        <div className="bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 rounded-xl p-4 text-sm">
+          <p className="font-bold text-rose-700 dark:text-rose-300 mb-1">⚠️ أصناف رصيدها بالسالب ({negativeStock.length})</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300 mb-2">اتباع منها أكتر من الموجود (غالبًا بيع وقت ما النت كان قاطع). اجرد الصنف وصحّح الكمية.</p>
+          <p className="text-xs font-mono">{negativeStock.map((x) => `${x.name} (${x.serialNumber}) = ${x.quantity}`).join('، ')}</p>
+        </div>
+      )}
 
       {movementItem && (
         <ItemMovementModal item={movementItem} warehouseMap={warehouseMap} onClose={() => setMovementItem(null)} />

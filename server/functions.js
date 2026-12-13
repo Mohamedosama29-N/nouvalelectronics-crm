@@ -8,7 +8,7 @@ import { hashPassword, newTotpSecret, signSession, totpUri, verifyPassword, veri
 import { decodeValue, encodeValue } from '../src/firebase/turso/wire.js';
 import { listSnapshots, restoreSnapshot, runBackup, snapshotAsFile, snapshotCollections } from './backup.js';
 import { submitInvoiceToETA } from './eta.js';
-import { branchReport, commissions, dailyStats, deadStock, priceLog, warrantyLookup } from './reports.js';
+import { branchReport, commissions, dailyStats, deadStock, itemMovementDocs, maintenanceRevenue, priceLog, warrantyLookup } from './reports.js';
 
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 5 * 60 * 1000;
@@ -35,6 +35,28 @@ async function findEmployeeByEmail(c, email) {
   return list[0] || null;
 }
 
+const scopeWh = (emp) => (emp?.role === 'admin' || emp?.permissions?.viewAllWarehouses ? null : (emp?.assignedWarehouseId || 'main'));
+
+function cairoWorkHours(emp, now = new Date()) {
+  const from = emp?.limits?.workFrom; const to = emp?.limits?.workTo;
+  if (!emp || emp.role === 'admin' || !from || !to) return { ok: true };
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const h = Number(parts.find((x) => x.type === 'hour')?.value || 0); const mi = Number(parts.find((x) => x.type === 'minute')?.value || 0);
+  const m = (t) => { const [hh, mm] = String(t).split(':').map(Number); return hh * 60 + (mm || 0); };
+  const cur = h * 60 + mi; const a = m(from); const b = m(to);
+  return { ok: a <= b ? cur >= a && cur <= b : cur >= a || cur <= b, from, to };
+}
+
+function safeBaseUrl(raw, env = {}) {
+  if (env.APP_URL) return String(env.APP_URL);
+  let u; try { u = new URL(raw); } catch { return ''; }
+  const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const host = u.hostname;
+  const okHost = allowed.length ? allowed.some((o) => { try { return new URL(o).hostname === host; } catch { return o === host; } })
+    : (env.VERCEL_URL && host === String(env.VERCEL_URL).replace(/^https?:\/\//, '')) || (env.VERCEL_PROJECT_PRODUCTION_URL && host === String(env.VERCEL_PROJECT_PRODUCTION_URL).replace(/^https?:\/\//, ''));
+  return okHost && /^https?:$/.test(u.protocol) ? `${u.origin}${u.pathname}` : '';
+}
+
 // ------------------------------------------------------------------ الوظايف العامة (من غير دخول)
 const PUBLIC = {
   async customLogin(c, data, env) {
@@ -54,6 +76,9 @@ const PUBLIC = {
     const { valid, upgraded } = verifyPassword(password, doc.data.pass);
     if (!valid) return failLogin();
     if (doc.data.isDisabled) throw err('permission-denied', 'هذا الحساب موقوف من قبل الإدارة.');
+    // 🛠️ مواعيد الدخول كانت بتتشيّك في المتصفح بعد ما الجلسة تتعمل (وبساعة الجهاز) — دلوقتي على السيرفر بتوقيت القاهرة
+    const wh = cairoWorkHours(doc.data);
+    if (!wh.ok) throw err('permission-denied', `مسموح لك تدخل من ${wh.from} لـ ${wh.to} بس.`);
     if (doc.data.totpEnabled && normEmail(env.TOTP_BYPASS_EMAIL) !== email) { // TOTP_BYPASS_EMAIL: طوارئ لو الأدمن ضيّع موبايله
       if (!data?.otp) return { needOtp: true };
       if (!verifyTotp(doc.data.totpSecret, data.otp)) return failLogin('كود التحقق غلط أو انتهى. افتح تطبيق Authenticator وجرّب الكود الجديد.');
@@ -64,9 +89,12 @@ const PUBLIC = {
     return { session, user: publicUser(doc.id, (await readDoc(c, doc.path)) || doc.data) };
   },
 
-  async requestPasswordReset(c, data) {
+  async requestPasswordReset(c, data, env = {}) {
     const email = normEmail(data?.email);
-    const baseUrl = String(data?.baseUrl || '');
+    // 🛡️ الرابط اللي في الإيميل كان بيتبني من عنوان جاي من المتصفح: أي حد يقدر يطلب استعادة لإيميل موظف
+    // بعنوان موقعه هو، والموظف لما يدوس على الرابط التوكن يروح للموقع ده. دلوقتي: APP_URL من الإعدادات،
+    // أو العنوان المبعوت بس لو نفس الدومين المسموح (ALLOWED_ORIGINS).
+    const baseUrl = safeBaseUrl(String(data?.baseUrl || ''), env);
     if (!email) throw err('invalid-argument', 'البريد مطلوب');
     const doc = await findEmployeeByEmail(c, email).catch(() => null);
     if (!doc) return { success: true }; // نفس الرد دايماً عشان محدش يكتشف الإيميلات المسجلة
@@ -172,11 +200,19 @@ const PRIVATE = {
   },
 
   // 📊 تقارير السيرفر
-  async branchReport(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); return { rows: await branchReport(c, data) }; },
-  async deadStock(c, data, _e, emp) { needPerm(emp, 'viewInventory', 'viewReports'); return { rows: await deadStock(c, data) }; },
-  async commissions(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); return { rows: await commissions(c, data) }; },
+  // 🛡️ موظف الفرع كان بيشوف أرقام كل الفروع من تقارير السيرفر — دلوقتي فرعه بس (إلا لو معاه «كل المخازن»)
+  async branchReport(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); const wh = scopeWh(emp); const rows = await branchReport(c, data); return { rows: wh ? rows.filter((r) => r.warehouseId === wh) : rows }; },
+  async maintenanceRevenue(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance', 'viewDashboard'); const wh = scopeWh(emp); return maintenanceRevenue(c, { ...data, warehouseId: wh || String(data?.warehouseId || '') }); },
+  async deadStock(c, data, _e, emp) { needPerm(emp, 'viewInventory', 'viewReports'); const wh = scopeWh(emp); return { rows: await deadStock(c, { ...data, warehouseId: wh || data?.warehouseId || '' }) }; },
+  async commissions(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); const wh = scopeWh(emp); return { rows: await commissions(c, { ...data, warehouseId: wh || '' }) }; },
   async warrantyLookup(c, data) { return { rows: await warrantyLookup(c, data) }; },
-  async dailyStats(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewDashboard', 'viewFinance'); return dailyStats(c, data); },
+  async dailyStats(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewDashboard', 'viewFinance'); const wh = scopeWh(emp); return dailyStats(c, { ...data, warehouseId: wh || String(data?.warehouseId || '') }); },
+  async itemMovement(c, data, _e, emp) {
+    needPerm(emp, 'viewInventory', 'viewReports');
+    const r = await itemMovementDocs(c, data || {});
+    const conv = (rows) => rows.map((x) => ({ id: String(x.path).split('/').pop(), ...plain(JSON.parse(x.data)) }));
+    return { transactions: conv(r.transactions), transfers: conv(r.transfers), returns: conv(r.returns), tickets: conv(r.tickets) };
+  },
   async priceLog(c, data, _e, emp) { needPerm(emp, 'viewReports'); return { rows: await priceLog(c, data) }; },
 
   // 🔑 موافقة المدير على خصم أكبر من حد الموظف: المدير يكتب إيميله والباسورد (وكود التحقق لو مفعّل)

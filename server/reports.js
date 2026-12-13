@@ -12,10 +12,41 @@ const range = (from, to) => {
   return out;
 };
 
+/**
+ * 🆕 إيرادات الصيانة (فلوس اتقبضت على التذاكر) لكل فرع في الفترة.
+ * - الدفعات المتسجلة في paymentHistory بتاريخها الفعلي
+ * - التذاكر القديمة اللي قبل التسجيل ده (مفيهاش paymentHistory): المدفوع كله بتاريخ آخر تعديل
+ */
+function maintenanceSql(isoA, isoB, a, b, wh = '') {
+  const whCol = `COALESCE(${J('assignedCenter')}, ${J('warehouseId')}, 'main')`;
+  const whSql = wh ? ` AND ${whCol} = ?` : '';
+  return {
+    sql: `SELECT wh, TOTAL(amount) AS maintenance, COUNT(*) AS payments FROM (
+            SELECT ${whCol} AS wh, COALESCE(CAST(json_extract(p.value, '$.amount') AS REAL), 0) AS amount
+              FROM docs, json_each(docs.data, '$.paymentHistory') AS p
+              WHERE docs.parent = 'tickets' AND COALESCE(${J('isDeleted')}, 0) = 0
+                AND json_extract(p.value, '$.date') >= ? AND json_extract(p.value, '$.date') < ?${whSql}
+            UNION ALL
+            SELECT ${whCol} AS wh, ${num('totalPaid')} AS amount FROM docs
+              WHERE parent = 'tickets' AND COALESCE(${J('isDeleted')}, 0) = 0 AND json_array_length(COALESCE(json_extract(data, '$.paymentHistory'), '[]')) = 0
+                AND ${num('totalPaid')} > 0 AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?${whSql}
+          ) GROUP BY wh`,
+    args: wh ? [isoA, isoB, wh, a, b, wh] : [isoA, isoB, a, b],
+  };
+}
+
+export async function maintenanceRevenue(c, { from, to, warehouseId = '' } = {}) {
+  const r = range(from, to); const [a, b] = r;
+  const q = maintenanceSql(new Date(r.ms[0]).toISOString(), new Date(r.ms[1]).toISOString(), a, b, warehouseId);
+  const { rows } = await c.execute(q.sql, q.args);
+  return { rows, total: rows.reduce((t, x) => t + (Number(x.maintenance) || 0), 0) };
+}
+
 /** مبيعات + تكلفة + مصروفات + صافي ربح لكل فرع (31 و33) */
 export async function branchReport(c, { from, to } = {}) {
-  const [a, b] = range(from, to);
-  const [sales, cogs, exp, tick] = await c.batch([
+  const r0 = range(from, to); const [a, b] = r0;
+  const mq = maintenanceSql(new Date(r0.ms[0]).toISOString(), new Date(r0.ms[1]).toISOString(), a, b);
+  const [sales, cogs, exp, tick, maint] = await c.batch([
     { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh, COUNT(*) AS invoices, TOTAL(COALESCE(${J('finalTotal')}, ${J('total')}, 0)) AS revenue, TOTAL(${num('remaining')}) AS unpaid
             FROM docs WHERE parent = 'transactions' AND ${J('type')} = 'sell' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ? GROUP BY wh`, args: [a, b] },
     { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh,
@@ -24,14 +55,17 @@ export async function branchReport(c, { from, to } = {}) {
             FROM docs, json_each(docs.data, '$.items') AS i WHERE docs.parent = 'transactions' AND ${J('type')} = 'sell' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ? GROUP BY wh`, args: [a, b] },
     { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh, TOTAL(${num('amount')}) AS expenses FROM docs WHERE parent = 'expenses' AND ${J('date')} >= ? AND ${J('date')} < ? GROUP BY wh`, args: [a, b] },
     { sql: `SELECT COALESCE(${J('assignedCenter')}, ${J('warehouseId')}, 'main') AS wh, COUNT(*) AS tickets FROM docs WHERE parent = 'tickets' AND ${J('createdAt')} >= ? AND ${J('createdAt')} < ? GROUP BY wh`, args: [a, b] },
+    mq,
   ]);
   const out = {};
-  const row = (wh) => (out[wh] ||= { warehouseId: wh, invoices: 0, revenue: 0, unpaid: 0, cost: 0, missingCost: 0, expenses: 0, tickets: 0 });
+  const row = (wh) => (out[wh] ||= { warehouseId: wh, invoices: 0, revenue: 0, unpaid: 0, cost: 0, missingCost: 0, expenses: 0, tickets: 0, maintenance: 0 });
   sales.rows.forEach((r) => Object.assign(row(r.wh), { invoices: r.invoices, revenue: r.revenue, unpaid: r.unpaid }));
   cogs.rows.forEach((r) => Object.assign(row(r.wh), { cost: r.cost, missingCost: r.missingCost }));
   exp.rows.forEach((r) => { row(r.wh).expenses = r.expenses; });
   tick.rows.forEach((r) => { row(r.wh).tickets = r.tickets; });
-  return Object.values(out).map((r) => ({ ...r, gross: r.revenue - r.cost, net: r.revenue - r.cost - r.expenses }));
+  // 🛠️ فلوس الصيانة اللي اتقبضت على التذاكر مكانتش داخلة في ربح الفرع خالص
+  maint.rows.forEach((r) => { row(r.wh).maintenance = r.maintenance; });
+  return Object.values(out).map((r) => ({ ...r, gross: r.revenue + r.maintenance - r.cost, net: r.revenue + r.maintenance - r.cost - r.expenses }));
 }
 
 /** الأصناف الراكدة: عليها رصيد ومااتباعتش من N يوم (21) */
@@ -57,15 +91,16 @@ export async function deadStock(c, { days = 90, warehouseId = '' } = {}) {
 }
 
 /** عمولات الفنيين: التذاكر اللي اتسلمت في الفترة لكل فني (28) */
-export async function commissions(c, { from, to } = {}) {
+export async function commissions(c, { from, to, warehouseId = '' } = {}) {
   const r = range(from, to); const [a, b] = r;
   const isoA = new Date(r.ms[0]).toISOString(); const isoB = new Date(r.ms[1]).toISOString();
+  const whSql = warehouseId ? `AND COALESCE(${J('assignedCenter')}, ${J('warehouseId')}, 'main') = ?` : '';
   const { rows } = await c.execute(`
     SELECT ${J('assignedTechnician')} AS tech, COUNT(*) AS tickets, TOTAL(${num('totalCost')}) AS total, TOTAL(${num('totalPaid')}) AS paid
     FROM docs WHERE parent = 'tickets' AND ${J('assignedTechnician')} IS NOT NULL AND ${J('assignedTechnician')} != ''
-      AND ${J('status')} IN ('delivered_to_customer', 'closed')
-      AND ((${J('deliveredAt')} >= ? AND ${J('deliveredAt')} < ?) OR (${J('deliveredAt')} IS NULL AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?))
-    GROUP BY tech ORDER BY total DESC`, [isoA, isoB, a, b]);
+      AND ${J('status')} IN ('delivered_to_customer', 'closed', 'delivered_asc')
+      AND ((${J('deliveredAt')} >= ? AND ${J('deliveredAt')} < ?) OR (${J('deliveredAt')} IS NULL AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?)) ${whSql}
+    GROUP BY tech ORDER BY total DESC`, warehouseId ? [isoA, isoB, a, b, warehouseId] : [isoA, isoB, a, b]);
   return rows;
 }
 
@@ -86,17 +121,23 @@ export async function warrantyLookup(c, { serial } = {}) {
 }
 
 /** ملخص يوم (للتقرير على واتساب) (35) */
-export async function dailyStats(c, { day } = {}) {
+export async function dailyStats(c, { day, warehouseId = '' } = {}) {
   const d = day || cairoDay();
-  const [a, b] = range(d, d);
-  const [s, t, done, e] = await c.batch([
-    { sql: `SELECT COUNT(*) AS n, TOTAL(COALESCE(${J('finalTotal')}, ${J('total')}, 0)) AS sum FROM docs WHERE parent = 'transactions' AND ${J('type')} = 'sell' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ?`, args: [a, b] },
-    { sql: `SELECT COUNT(*) AS n FROM docs WHERE parent = 'tickets' AND ${J('createdAt')} >= ? AND ${J('createdAt')} < ?`, args: [a, b] },
-    { sql: `SELECT COUNT(*) AS n FROM docs WHERE parent = 'tickets' AND ${J('status')} = 'delivered_to_customer' AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?`, args: [a, b] },
-    { sql: `SELECT TOTAL(${num('amount')}) AS sum FROM docs WHERE parent = 'expenses' AND ${J('date')} >= ? AND ${J('date')} < ?`, args: [a, b] },
+  const r = range(d, d); const [a, b] = r;
+  const W = (col) => (warehouseId ? ` AND ${col} = ?` : '');
+  const A = (...x) => (warehouseId ? [...x, warehouseId] : x);
+  const txWh = `COALESCE(${J('warehouseId')}, 'main')`; const tkWh = `COALESCE(${J('assignedCenter')}, ${J('warehouseId')}, 'main')`;
+  const mq = maintenanceSql(new Date(r.ms[0]).toISOString(), new Date(r.ms[1]).toISOString(), a, b, warehouseId);
+  const [s, t, done, e, m] = await c.batch([
+    { sql: `SELECT COUNT(*) AS n, TOTAL(COALESCE(${J('finalTotal')}, ${J('total')}, 0)) AS sum FROM docs WHERE parent = 'transactions' AND ${J('type')} = 'sell' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ?${W(txWh)}`, args: A(a, b) },
+    { sql: `SELECT COUNT(*) AS n FROM docs WHERE parent = 'tickets' AND ${J('createdAt')} >= ? AND ${J('createdAt')} < ?${W(tkWh)}`, args: A(a, b) },
+    { sql: `SELECT COUNT(*) AS n FROM docs WHERE parent = 'tickets' AND ${J('status')} = 'delivered_to_customer' AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?${W(tkWh)}`, args: A(a, b) },
+    { sql: `SELECT TOTAL(${num('amount')}) AS sum FROM docs WHERE parent = 'expenses' AND ${J('date')} >= ? AND ${J('date')} < ?${W(txWh)}`, args: A(a, b) },
+    mq,
   ]);
-  const { rows: low } = await c.execute(`SELECT COUNT(*) AS n FROM docs WHERE parent = 'inventory' AND COALESCE(${J('isDeleted')}, 0) = 0 AND CAST(${J('quantity')} AS REAL) <= COALESCE(CAST(${J('minStock')} AS REAL), 2)`);
-  return { day: d, invoices: s.rows[0].n, sales: s.rows[0].sum, newTickets: t.rows[0].n, delivered: done.rows[0].n, expenses: e.rows[0].sum, lowStock: low[0].n };
+  const { rows: low } = await c.execute(`SELECT COUNT(*) AS n FROM docs WHERE parent = 'inventory' AND COALESCE(${J('isDeleted')}, 0) = 0 AND CAST(${J('quantity')} AS REAL) <= COALESCE(CAST(${J('minStock')} AS REAL), 2)${W(txWh)}`, warehouseId ? [warehouseId] : []);
+  const maintenance = m.rows.reduce((t2, x) => t2 + (Number(x.maintenance) || 0), 0);
+  return { day: d, invoices: s.rows[0].n, sales: s.rows[0].sum, maintenance, newTickets: t.rows[0].n, delivered: done.rows[0].n, expenses: e.rows[0].sum, lowStock: low[0].n };
 }
 
 /** سجل تغيير الأسعار من سجل التعديلات (auditTrail) (32) */
@@ -130,4 +171,25 @@ export async function search(c, { coll, text, limit = 50, warehouseId = '', incl
   if (warehouseId && coll === 'inventory') { where.push(`COALESCE(${J('warehouseId')}, 'main') = ?`); args.push(warehouseId); }
   const { rows } = await c.execute(`SELECT path, ver, data FROM docs WHERE ${where.join(' AND ')} ORDER BY ${J(fields[0])} LIMIT ${Math.min(Number(limit) || 50, 500)}`, args);
   return rows;
+}
+
+/**
+ * 🆕 حركة صنف واحد: المستندات اللي فيها الصنف بس (فواتير/تحويلات/مرتجعات/تذاكر) بـ SQL.
+ * قبل كده شاشة «حركة الصنف» كانت بتحمّل كل فواتير وتحويلات ومرتجعات الفترة (لحد 60 ألف مستند)
+ * عشان تلاقي صنف واحد — ده كان أكبر مستهلك لحصة القراءات المجانية.
+ */
+export async function itemMovementDocs(c, { itemId = '', serial = '', from, to } = {}) {
+  const [a, b] = range(from, to);
+  const id = String(itemId); const sn = String(serial);
+  const [tx, tr, rt, tk] = await c.batch([
+    { sql: `SELECT path, data FROM docs WHERE parent = 'transactions' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ?
+              AND EXISTS (SELECT 1 FROM json_each(docs.data, '$.items') i WHERE json_extract(i.value, '$.id') = ? OR (? != '' AND CAST(json_extract(i.value, '$.serialNumber') AS TEXT) = ?)) LIMIT 2000`, args: [a, b, id, sn, sn] },
+    { sql: `SELECT path, data FROM docs WHERE parent = 'transfers' AND ${J('createdAt')} >= ? AND ${J('createdAt')} < ?
+              AND (CAST(${J('serialNumber')} AS TEXT) = ? OR EXISTS (SELECT 1 FROM json_each(docs.data, '$.items') i WHERE CAST(json_extract(i.value, '$.serialNumber') AS TEXT) = ?)) LIMIT 2000`, args: [a, b, sn, sn] },
+    { sql: `SELECT path, data FROM docs WHERE parent = 'returns' AND ${J('createdAt')} >= ? AND ${J('createdAt')} < ?
+              AND (${J('deductedInventoryId')} = ? OR CAST(${J('serialNumber')} AS TEXT) = ?) LIMIT 2000`, args: [a, b, id, sn] },
+    { sql: `SELECT path, data FROM docs WHERE parent = 'tickets' AND COALESCE(${J('updatedAt')}, ${J('createdAt')}) >= ?
+              AND EXISTS (SELECT 1 FROM json_each(docs.data, '$.spareParts') i WHERE json_extract(i.value, '$.id') = ?) LIMIT 2000`, args: [a, id] },
+  ]);
+  return { transactions: tx.rows, transfers: tr.rows, returns: rt.rows, tickets: tk.rows };
 }

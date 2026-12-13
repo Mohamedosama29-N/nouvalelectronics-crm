@@ -4,6 +4,7 @@
 // - المكتبة بتتحمّل عند أول استخدام بس (dynamic import) عشان متكبّرش حجم السيستم.
 // - التفعيل لازم من: Firebase Console → AI Logic → Get started → Gemini Developer API.
 import { firebaseApp } from '../firebase/config';
+import { ymdLocal } from '../utils/localDate';
 
 export const DEFAULT_AI_MODEL = 'gemini-3.6-flash';
 
@@ -28,7 +29,7 @@ export const isAIFeatureOn = (systemSettings, feature) => {
 
 // ---------- حماية الحصة المجانية: حد يومي لكل جهاز + فاصل بين الطلبات ----------
 const USAGE_KEY = 'erp_ai_usage';
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => ymdLocal(); // تاريخ مصر مش UTC (كان العدّاد بيتصفّر الساعة 2 الصبح)
 const readUsage = () => {
   try {
     const u = JSON.parse(localStorage.getItem(USAGE_KEY) || '{}');

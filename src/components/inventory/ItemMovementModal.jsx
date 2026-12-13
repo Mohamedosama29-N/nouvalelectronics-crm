@@ -4,6 +4,7 @@ import { Timestamp } from 'firebase/firestore';
 import { X, Loader2, Download, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { exportToCSV } from '../../utils/exportUtils';
 import { ymdLocal } from '../../utils/localDate';
+import { DB_IS_TURSO, callServerFn } from '../../utils/serverSession';
 
 const toDate = (ts) => (ts?.toDate ? ts.toDate() : ts ? new Date(ts) : null);
 const fmt = (d) => (d ? d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '-');
@@ -32,11 +33,20 @@ export function ItemMovementModal({ item, warehouseMap, onClose }) {
         const end = Timestamp.fromDate(new Date(`${to}T23:59:59`));
         // 📉 من المرايا المحلية (الجديد بس من السيرفر)
         const wrap = (l) => ({ docs: l.map((x) => ({ id: x.id, data: () => x })) });
-        const [txSnap, trSnap, retSnap] = (await Promise.all([
-          mirrorDocs('transactions', 'timestamp', { from: start, to: end, max: 20000 }),
-          mirrorDocs('transfers', 'createdAt', { from: start, to: end, max: 20000 }),
-          mirrorDocs('returns', 'createdAt', { from: start, to: end, max: 20000 }),
-        ])).map(wrap);
+        // 🛠️ على Turso: السيرفر بيرجّع المستندات اللي فيها الصنف ده بس (بدل تحميل كل مستندات الفترة)
+        let lists;
+        if (DB_IS_TURSO) {
+          const r = await callServerFn('itemMovement', { itemId: item.id, serial: String(item.serialNumber ?? ''), from, to });
+          lists = [r.transactions || [], r.transfers || [], r.returns || [], r.tickets || []];
+        } else {
+          lists = [...await Promise.all([
+            mirrorDocs('transactions', 'timestamp', { from: start, to: end, max: 20000 }),
+            mirrorDocs('transfers', 'createdAt', { from: start, to: end, max: 20000 }),
+            mirrorDocs('returns', 'createdAt', { from: start, to: end, max: 20000 }),
+          ]), []];
+        }
+        const [txSnap, trSnap, retSnap, tkSnap] = lists.map(wrap);
+        const inRange = (d) => d && d >= new Date(`${from}T00:00:00`) && d <= new Date(`${to}T23:59:59`);
         const out = [];
         const matches = (i) => (i.id && i.id === item.id) || (i.serialNumber && i.serialNumber === item.serialNumber);
 
@@ -82,14 +92,26 @@ export function ItemMovementModal({ item, warehouseMap, onClose }) {
           const r = d.data();
           const qty = Number(r.quantity) || 1;
           if (r.deductedInventoryId === item.id) {
-            out.push({ date: toDate(r.createdAt), kind: 'مرتجع مخزن (خصم)', delta: -qty, ref: d.id.slice(0, 8), who: r.customerName || '-', by: r.createdBy || '-' });
+            // الكمية اللي اتخصمت فعلاً (ممكن تبقى أقل من كمية المرتجع لو الرصيد كان أقل)
+            const dq = Number(r.deductedQty ?? qty) || 0;
+            out.push({ date: toDate(r.createdAt), kind: 'مرتجع مخزن (خصم)', delta: -dq, ref: d.id.slice(0, 8), who: r.customerName || '-', by: r.createdBy || '-' });
             if (r.status === 'rejected') {
-              out.push({ date: toDate(r.approvedAt) || toDate(r.createdAt), kind: 'رفض مرتجع (إعادة)', delta: qty, ref: d.id.slice(0, 8), who: '-', by: r.approvedBy || '-' });
+              out.push({ date: toDate(r.approvedAt) || toDate(r.createdAt), kind: 'رفض مرتجع (إعادة)', delta: dq, ref: d.id.slice(0, 8), who: '-', by: r.approvedBy || '-' });
             }
           }
           if (r.status === 'approved' && r.reason === 'new_spare_parts' && r.serialNumber === item.serialNumber && r.toWarehouse === wh) {
             out.push({ date: toDate(r.approvedAt) || toDate(r.createdAt), kind: 'مرتجع وارد', delta: qty, ref: d.id.slice(0, 8), who: whName(r.fromWarehouse), by: r.approvedBy || '-' });
           }
+        });
+
+        // 🆕 قطع الغيار اللي اتصرفت على تذاكر صيانة (كانت مش بتظهر في حركة الصنف خالص)
+        tkSnap.docs.forEach((d) => {
+          const t = d.data();
+          (t.spareParts || []).filter((p) => p.id === item.id && p.stockDeducted).forEach((p) => {
+            const when = toDate(p.addedAt) || toDate(t.createdAt);
+            if (!inRange(when)) return;
+            out.push({ date: when, kind: 'صرف على تذكرة', delta: -(Number(p.quantity) || 1), ref: t.ticketNumber || d.id.slice(0, 8), who: t.customerName || '-', by: p.addedBy || t.createdByName || '-' });
+          });
         });
 
         out.sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0));

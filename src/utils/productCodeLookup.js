@@ -1,51 +1,91 @@
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { buildQueryTokens, normalizeSearch } from './search';
-import { classifyTextMatches, codeLikeTokens, pickBestStock, serialVariants } from './productCodeMatch';
+import { classifyTextMatches, codeLikeTokens, containsAllWords, descriptiveWords, pickBestStock, serialQueryValues } from './productCodeMatch';
 
 const toItem = (d) => ({ id: d.id, ...d.data() });
+// 🛠️ الأصناف القديمة اللي اتضافت من غير حقل isDeleted كانت بتختفي من where('isDeleted','==',false)
+// فالربط يقول "مش موجود" والصنف موجود. دلوقتي بنستبعد المحذوف بس.
+const alive = (d) => d.isDeleted !== true;
+const whOf = (d) => d.warehouseId || 'main';
 
 // بيدوّر على صنف المخزون المطابق لكود منتج. بيرجع { status, item, candidates }:
-//  exact/unique → item جاهز للربط التلقائي | ambiguous → candidates للاختيار اليدوي | none
-export async function resolveProductCode(productCode, myWarehouse = 'main') {
+//  exact/unique → item جاهز للربط التلقائي | ambiguous → candidates للاختيار اليدوي
+//  elsewhere → الصنف موجود بس في مخزن تاني (مستخدم الفرع مينفعش يخصم منه) | none
+// ownOnly: موظف الفرع بيربط من مخزنه بس (نفس قاعدة البحث اليدوي عن قطع الغيار في التذكرة)
+export async function resolveProductCode(productCode, myWarehouse = 'main', { ownOnly = false, linkedSerial = '' } = {}) {
   const raw = String(productCode ?? '').trim();
-  if (!raw) return { status: 'none', item: null, candidates: [] };
+  const linked = String(linkedSerial ?? '').trim();
+  if (!raw && !linked) return { status: 'none', item: null, candidates: [] };
+  const mine = (docs) => (ownOnly ? docs.filter((d) => whOf(d) === myWarehouse) : docs);
 
-  const fetchBySerial = async (serial) => {
-    const snap = await getDocs(query(
-      collection(db, 'inventory'),
-      where('serialNumber', '==', serial),
-      where('isDeleted', '==', false),
-      limit(10)
-    ));
-    return snap.docs.map(toItem);
+  const bySerial = async (values) => {
+    const vals = [...new Set(values)].slice(0, 30);
+    if (!vals.length) return [];
+    // 'in' بدل استعلام لكل صيغة، وفيه الصيغة الرقمية كمان (سيريال اتخزن كرقم من الاستيراد)
+    const snap = await getDocs(query(collection(db, 'inventory'), where('serialNumber', 'in', vals), limit(60)));
+    return snap.docs.map(toItem).filter(alive);
   };
-  const bySerial = async (candidates) => {
-    for (const s of candidates) {
-      const docs = await fetchBySerial(s);
-      if (docs.length) return docs;
+
+  const decide = (docs) => {
+    const serials = new Set(docs.map((d) => String(d.serialNumber)));
+    if (serials.size > 1) {
+      const own = mine(docs);
+      return { status: 'ambiguous', item: null, candidates: own.length ? own : docs };
     }
-    return [];
+    const own = mine(docs);
+    if (!own.length) return { status: 'elsewhere', item: null, candidates: docs };
+    return { status: 'exact', item: pickBestStock(own, myWarehouse), candidates: [] };
   };
 
-  // 1) تطابق تام مع السيريال (بكل صيغ الحروف)، ثم أجزاء الكود اللي شكلها سيريال
-  let docs = await bySerial(serialVariants(raw));
-  if (!docs.length) docs = await bySerial(codeLikeTokens(raw).flatMap(serialVariants));
-  if (docs.length) {
-    const serials = new Set(docs.map((d) => d.serialNumber));
-    if (serials.size === 1) return { status: 'exact', item: pickBestStock(docs, myWarehouse), candidates: [] };
-    return { status: 'ambiguous', item: null, candidates: docs };
+  // 0) 🆕 الربط الثابت: الأدمن أكّد الصنف في الإعدادات فاتخزن سيريال الصنف نفسه (linkedSerial)
+  //    → بنربط بالسيريال ده بالظبط ومفيش أي تخمين.
+  if (linked) {
+    const docs = await bySerial(serialQueryValues(linked));
+    if (docs.length) return { ...decide(docs), linked: true };
+    return { status: 'none', item: null, candidates: [], linked: true, linkedMissing: true };
   }
 
+  // 1) تطابق تام مع السيريال (بكل صيغ الحروف)
+  let docs = await bySerial(serialQueryValues(raw));
+  if (docs.length) return decide(docs);
+
+  // 1b) الكود "وصف + سيريال": كل جزء شكله سيريال لوحده.
+  // 🛠️ قبل كده كل الأجزاء كانت بتتجمع في استعلام واحد، فأي جزء زي "2024" أو "220V"
+  // يطابق سيريال صنف تاني كان بيتربط على إنه "مؤكد" — من هنا كان بيتربط منتج مختلف خالص.
+  const codeTokens = codeLikeTokens(raw);
+  if (codeTokens.length) {
+    const hits = [];
+    for (const t of codeTokens.slice(0, 5)) {
+      const found = await bySerial(serialQueryValues(t));
+      if (found.length) hits.push(found);
+    }
+    const all = hits.flat();
+    if (all.length) {
+      const desc = descriptiveWords(raw);
+      // لو الكود فيه وصف (زي "فرشة كبيرة")، لازم اسم الصنف يكون فيه الوصف ده، وإلا مش هنربط لوحدنا
+      const fits = desc.length ? all.filter((d) => containsAllWords(d.name, desc.join(' '))) : all;
+      if (hits.length === 1 && fits.length === all.length) return decide(all);
+      const pool = fits.length ? fits : all;
+      return { status: 'ambiguous', item: null, candidates: mine(pool).length ? mine(pool) : pool };
+    }
+  }
+  if (!raw) return { status: 'none', item: null, candidates: [] };
   // 2) تطابق نصي (اسم/سيريال) على نتايج بحث الـ tokens
   const term = normalizeSearch(raw);
   const tokens = buildQueryTokens(term);
-  const LIMIT = 20;
+  const LIMIT = 30;
   const snap = await getDocs(query(
     collection(db, 'inventory'),
-    where('isDeleted', '==', false),
-    where('searchTokens', 'array-contains-any', tokens.length ? tokens : [term]),
+    where('searchTokens', 'array-contains-any', (tokens.length ? tokens : [term]).slice(0, 30)),
     limit(LIMIT)
   ));
-  return classifyTextMatches(snap.docs.map(toItem), raw, { truncated: snap.size >= LIMIT, myWarehouse });
+  const all = snap.docs.map(toItem).filter(alive);
+  const truncated = snap.size >= LIMIT;
+  if (!ownOnly) return classifyTextMatches(all, raw, { truncated, myWarehouse });
+  const res = classifyTextMatches(mine(all), raw, { truncated, myWarehouse });
+  if (res.status !== 'none') return res;
+  const anywhere = classifyTextMatches(all, raw, { truncated, myWarehouse });
+  if (anywhere.status === 'none') return res;
+  return { status: 'elsewhere', item: null, candidates: anywhere.item ? all.filter((d) => String(d.serialNumber) === String(anywhere.item.serialNumber)) : anywhere.candidates };
 }

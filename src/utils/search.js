@@ -87,6 +87,17 @@ export const buildInventorySearchTokens = (name, serialNumber, category, ...tags
 // بصيغ مختلفة (مسافات، +20، 0020) ميتعاملش معاه كأنه أرقام مختلفة
 // ويتسبب في عملاء مكررين.
 
+// صيغ تانية لنفس الرقم ممكن تكون اتخزنت قبل توحيد الأرقام (+20 / 0020 / 20...)
+// بنستخدمها في الاستعلامات عشان الفواتير والتذاكر القديمة تظهر في ملف العميل
+export const phoneVariants = (value) => {
+  const p = normalizePhone(value);
+  if (!p) return [];
+  const out = [p];
+  if (p.startsWith('0') && p.length === 11) out.push(`+2${p}`, `2${p}`, `002${p}`, p.slice(1));
+  if (String(value).trim() && !out.includes(String(value).trim())) out.push(String(value).trim());
+  return [...new Set(out)].slice(0, 10);
+};
+
 export const normalizePhone = (value) => {
   if (!value) return '';
   let digits = String(value).replace(/\D/g, ''); // إزالة أي حرف غير رقم

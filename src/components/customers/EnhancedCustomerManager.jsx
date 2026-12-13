@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   collection, addDoc, getDocs, getDoc, doc, query, where, serverTimestamp, orderBy, onSnapshot, limit, writeBatch, startAfter
 } from 'firebase/firestore';
+import { requirePerm } from '../../utils/permissions';
 import {
   Users,
   Download,
@@ -81,6 +82,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   // 🔀 فتح ملف عميل من البحث السريع
   useIntent('customer', async ({ id, data }) => {
+    if (!requirePerm(appUser, 'viewCustomerHistory')) return;
     if (data) { setSelectedCustomer(data); return; }
     try {
       const snap = await getDoc(doc(db, 'customers', id));
@@ -276,6 +278,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
 
   const handleAddCustomer = async (e) => {
      e.preventDefault();
+    if (!requirePerm(appUser, 'addCustomer')) return;
      
      const errors = validators.customer(newCust);
      if (errors.length > 0) {
@@ -343,6 +346,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
   };
 
   const handleImportCustomers = async (e) => {
+    if (!requirePerm(appUser, 'importCustomersCSV')) { if (e?.target) e.target.value = ''; return; }
     const file = e.target.files[0];
     if (!file) return;
 
@@ -962,7 +966,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
                      </td>
                      <td className="p-4 text-center">
                         <button 
-                          onClick={() => setSelectedCustomer(c)} 
+                          onClick={() => { if (requirePerm(appUser, 'viewCustomerHistory')) setSelectedCustomer(c); }} 
                           className="bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 px-3 py-1.5 rounded-lg font-bold text-[10px] hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors border border-teal-100 dark:border-teal-800 flex items-center gap-1 mx-auto"
                         >
                           <Eye size={12}/> عرض

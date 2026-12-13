@@ -112,14 +112,18 @@ export async function deductTicketParts(ticketId, { by = '' } = {}) {
     if (!tSnap.exists()) return;
     const parts = tSnap.data().spareParts || [];
     const todo = parts.filter((p) => p.id && !p.stockDeducted && !String(p.id).startsWith('manual-'));
-    const snaps = await Promise.all(todo.map((p) => tx.get(doc(db, 'inventory', p.id))));
+    // 🛠️ نفس الصنف في سطرين: كل سطر كان بيقرا نفس الرصيد فالخصم يحصل مرة واحدة بس
+    const need = new Map();
+    todo.forEach((p) => { const cur = need.get(p.id) || { qty: 0, name: p.name || p.id }; cur.qty += Math.max(1, Number(p.quantity) || 1); need.set(p.id, cur); });
+    const ids = [...need.keys()];
+    const snaps = await Promise.all(ids.map((id) => tx.get(doc(db, 'inventory', id))));
     const done = new Map();
-    todo.forEach((p, i) => {
+    ids.forEach((id, i) => {
       const s = snaps[i];
       const have = s.exists() && !s.data().isDeleted ? Number(s.data().quantity) || 0 : -1;
-      const need = Math.max(1, Number(p.quantity) || 1);
-      if (have >= need) { tx.update(s.ref, { quantity: have - need, updatedAt: serverTimestamp() }); done.set(p.id, s.data().warehouseId || 'main'); }
-      else missing.push(p.name || p.id);
+      const { qty, name } = need.get(id);
+      if (have >= qty) { tx.update(s.ref, { quantity: have - qty, updatedAt: serverTimestamp() }); done.set(id, s.data().warehouseId || 'main'); }
+      else missing.push(name);
     });
     if (!done.size) return;
     const spareParts = parts.map((p) => (done.has(p.id) ? { ...p, stockDeducted: true, fromWarehouse: done.get(p.id) } : p));

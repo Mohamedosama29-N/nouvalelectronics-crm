@@ -1,3 +1,4 @@
+import { txAmount } from '../utils/money';
 // 🏅 الجودة ومتابعة المراكز — حسابات محلية من التذاكر:
 //   أعمار التذاكر المفتوحة، الأجهزة اللي رجعت تاني، أعطال الموديلات وإنذار الزيادة،
 //   رضا العملاء (CSAT / شبه NPS)، كارت أداء المراكز والفنيين، والملخص الصباحي.
@@ -199,7 +200,7 @@ export function morningBrief({ tickets = [], transactions = [], atRiskCount = 0,
   const created = tickets.filter((t) => inY(toDate(t.createdAt))).length;
   const delivered = tickets.filter((t) => { const a = analyzeTicket(t); return a && inY(a.completedAt); }).length;
   const sales = transactions.filter((t) => (!t.type || t.type === 'sell') && inY(toDate(t.timestamp)));
-  const salesTotal = sales.reduce((s, t) => s + (Number(t.finalTotal) || 0), 0);
+  const salesTotal = sales.reduce((s, t) => s + txAmount(t), 0);
   const open = tickets.filter(isOpen).length;
   const spikes = faultSpikes(tickets, { now, days: 7, minCount: 3 });
   const repeats = repeatRepairs(tickets, { windowDays: 30, from: y0, to: today });

@@ -159,7 +159,8 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
     salesToday: sales.today,
     salesTrend: sales.trendVsYesterday,
     salesWeek: sales.week,
-    salesMonth: sales.month,
+    // 🛠️ كان آخر 30 يوم (رقم مختلف عن عمود الشهر في الرسم وعن تقرير الشهر) — بقى الشهر الحالي من أوله
+    salesMonth: sales.monthToDate,
     salesYear: yearTotal,
     avgInvoice: sales.avgInvoice,
     topProducts,
@@ -377,8 +378,8 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
         );
 
         const xsRenderers = {
-          salesWeek: () => xsCard('from-blue-50 to-teal-50 dark:from-blue-900/30 dark:to-teal-900/30', 'border-blue-100 dark:border-blue-800', 'text-blue-800 dark:text-blue-300', 'مبيعات الأسبوع', <AnimatedNumber value={stats.salesWeek} suffix=" ج" />),
-          salesMonth: () => xsCard('from-green-50 to-emerald-50 dark:from-green-900/30 dark:to-emerald-900/30', 'border-green-100 dark:border-green-800', 'text-green-800 dark:text-green-300', 'مبيعات الشهر', <AnimatedNumber value={stats.salesMonth} suffix=" ج" />),
+          salesWeek: () => xsCard('from-blue-50 to-teal-50 dark:from-blue-900/30 dark:to-teal-900/30', 'border-blue-100 dark:border-blue-800', 'text-blue-800 dark:text-blue-300', 'مبيعات آخر 7 أيام', <AnimatedNumber value={stats.salesWeek} suffix=" ج" />),
+          salesMonth: () => xsCard('from-green-50 to-emerald-50 dark:from-green-900/30 dark:to-emerald-900/30', 'border-green-100 dark:border-green-800', 'text-green-800 dark:text-green-300', 'مبيعات الشهر الحالي', <AnimatedNumber value={stats.salesMonth} suffix=" ج" />),
           salesYear: () => xsCard('from-purple-50 to-violet-50 dark:from-purple-900/30 dark:to-violet-900/30', 'border-purple-100 dark:border-purple-800', 'text-purple-800 dark:text-purple-300', 'مبيعات آخر 12 شهر', <AnimatedNumber value={stats.salesYear} suffix=" ج" />),
           avgInvoice: () => xsCard('from-amber-50 to-orange-50 dark:from-amber-900/30 dark:to-orange-900/30', 'border-amber-100 dark:border-amber-800', 'text-amber-800 dark:text-amber-300', 'متوسط الفاتورة (آخر 7 أيام)', <AnimatedNumber value={stats.avgInvoice} suffix=" ج" />),
           ticketsToday: () => xsCard('from-blue-50 to-teal-50 dark:from-blue-900/30 dark:to-teal-900/30', 'border-blue-100 dark:border-blue-800', 'text-blue-800 dark:text-blue-300', 'تذاكر اليوم', ticketStats.today),
