@@ -38,3 +38,25 @@ describe('branch isolation on reads', () => {
     expect((await readDoc(c, 'inventory/x')).stockNegative).toBeUndefined();
   });
 });
+
+describe('optimistic commits under concurrency', () => {
+  it('50 parallel increments on the same doc all land exactly once', async () => {
+    const c = createLocalClient(); await ensureSchema(c);
+    await importDocs(c, [{ path: 'inventory/hot', data: { quantity: 0 } }]);
+    // نفس الصنف بيتباع من 50 جهاز في نفس اللحظة
+    await Promise.all(Array.from({ length: 50 }, () => commit(c, { writes: [{ type: 'update', path: 'inventory/hot', data: { quantity: { __op: { kind: 'increment', n: 1 } } } }] })));
+    const d = await readDoc(c, 'inventory/hot');
+    expect(d.quantity).toBe(50);
+  });
+  it('the same commit id is applied once', async () => {
+    const c = createLocalClient(); await ensureSchema(c);
+    const w = { writes: [{ type: 'set', path: 'customers/x', data: { n: 1 } }], id: 'abc' };
+    const r1 = await commit(c, w); const r2 = await commit(c, w);
+    expect(r1.duplicate).toBeUndefined(); expect(r2.duplicate).toBe(true);
+  });
+  it('a stale client read is rejected', async () => {
+    const c = createLocalClient(); await ensureSchema(c);
+    await importDocs(c, [{ path: 'customers/y', data: { n: 1 } }]);
+    await expect(commit(c, { writes: [{ type: 'update', path: 'customers/y', data: { n: 2 } }], reads: [{ path: 'customers/y', ver: 999 }] })).rejects.toThrow();
+  });
+});

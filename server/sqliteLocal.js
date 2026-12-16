@@ -28,6 +28,23 @@ export function createLocalClient(file = ':memory:') {
         async rollback() { if (open) { try { db.exec('ROLLBACK'); } catch { /* */ } open = false; release(); } },
       };
     },
+    /** ⚡ كل الجمل في transaction واحدة (نفس atomic في turso.js). الخطأ بيرجع معاه رقم الجملة (step) */
+    async atomic(stmts) {
+      let release; const prev = locked; locked = new Promise((r) => { release = r; }); await prev;
+      try {
+        db.exec('BEGIN IMMEDIATE');
+        const out = [];
+        for (let i = 0; i < stmts.length; i += 1) {
+          const x = norm(stmts[i]);
+          try { out.push(run(x.sql, x.args)); } catch (e) {
+            try { db.exec('ROLLBACK'); } catch { /* */ }
+            const err = new Error(e.message); err.step = i; throw err;
+          }
+        }
+        db.exec('COMMIT');
+        return out;
+      } finally { release(); }
+    },
     close() { db.close(); },
   };
 }

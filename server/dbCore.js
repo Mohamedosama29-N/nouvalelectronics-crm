@@ -144,6 +144,8 @@ export function buildQuery(q, { select = 'path, id, data, ver', countOnly = fals
   for (const w of filters) where.push(filterSql(w, args));
   // 🛡️ عزل الفروع على السيرفر (بيتحط من handler.js بس، مش من المتصفح)
   if (q.__scope) { where.push(`COALESCE(${expr(q.__scope.f)}, 'main') = ?`); args.push(String(q.__scope.v)); }
+  // ⚡ تحديث جزئي: المستندات اللي اتغيرت بعد رقم معيّن بس
+  if (Number.isInteger(q.sinceSeq) && q.sinceSeq >= 0) { where.push('seq > ?'); args.push(q.sinceSeq); }
   let orders = effectiveOrders(filters, q.orders || []);
   for (const o of orders) if (o.f !== '__name__') where.push(`${typ(o.f)} IS NOT NULL`); // زي Firestore: orderBy بيستبعد اللي مافيهوش الحقل
   const flip = !!q.limitToLast;
@@ -174,7 +176,17 @@ const rowJson = (r) => `{"p":${JSON.stringify(r.path)},"v":${r.ver},"d":${redact
 export async function runQuery(conn, q) {
   if (HIDDEN.has(q.group || topColl(q.parent))) throw new DbError('permission-denied', 'غير مسموح');
   const { sql, args, orders, lim, flip } = buildQuery(q);
-  const { rows } = await conn.execute(sql, args);
+  // ⚡ رقم آخر تعديل بيتقرا قبل البيانات: أي تعديل بعده هيظهر في التحديث الجزئي الجاي
+  const delta = Number.isInteger(q.sinceSeq) && q.sinceSeq >= 0 && !q.group;
+  const stmts = [{ sql: "SELECT v FROM meta WHERE k = 'seq'", args: [] }, { sql, args }];
+  if (delta) {
+    stmts.push({ sql: `SELECT path FROM docs INDEXED BY docs_seq WHERE seq > ? AND parent = ?
+                       UNION ALL SELECT path FROM tombstones INDEXED BY tomb_seq WHERE seq > ? AND parent = ? LIMIT 2001`, args: [q.sinceSeq, q.parent, q.sinceSeq, q.parent] });
+    stmts.push({ sql: "SELECT v FROM meta WHERE k = 'purged_seq'", args: [] });
+  }
+  const res = await conn.batch(stmts);
+  const seqNow = Number(res[0].rows[0]?.v || 0);
+  const { rows } = res[1];
   let take = rows; let next = null; let bytes = 0;
   const cap = lim ?? Infinity;
   for (let i = 0; i < rows.length; i += 1) {
@@ -188,7 +200,14 @@ export async function runQuery(conn, q) {
     throw new DbError('resource-exhausted', 'نتيجة limitToLast كبيرة جداً');
   }
   if (flip) take = take.slice().reverse();
-  return `{"docs":[${take.map(rowJson).join(',')}]${next ? `,"next":${JSON.stringify(next)}` : ''}}`;
+  let extra = `,"seq":${seqNow}`;
+  if (delta) {
+    const changed = res[2].rows.map((r) => r.path);
+    const purged = Number(res[3].rows[0]?.v || 0);
+    const many = changed.length > 2000 || q.sinceSeq < purged;
+    extra += `,"changed":${JSON.stringify(many ? [] : changed)},"many":${many}`;
+  }
+  return `{"docs":[${take.map(rowJson).join(',')}]${next ? `,"next":${JSON.stringify(next)}` : ''}${extra}}`;
 }
 const getField = (d, f) => f.split('.').reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), d) ?? null;
 
@@ -248,12 +267,118 @@ export async function commit(conn, { writes = [], reads = [], id = null }, { now
   for (let attempt = 0; ; attempt += 1) {
     try { return await commitOnce(conn, { writes, reads, id }, now(), authorize, actor); } catch (e) {
       if (isBusy(e) && attempt < 6) { await sleep(60 * 2 ** attempt + Math.random() * 50); continue; }
+      // مستند اتغير بين القراءة والكتابة (مستخدم تاني حفظ في نفس اللحظة): نعيد على طول بالحالة الجديدة
+      if (e instanceof DbError && e.message === 'conflict-retry' && attempt < 12) { await sleep(Math.random() * 40 * (attempt + 1)); continue; }
+      if (e instanceof DbError && e.message === 'conflict-retry') throw new DbError('aborted', 'ضغط كتير على نفس المستند — حاول تاني');
       throw e;
     }
   }
 }
 
-async function commitOnce(conn, { writes, reads, id }, nowMs, authorize, actor) {
+// ⚡ الكتابة بتتعمل على مرحلتين:
+//  1) قراءة الحالة الحالية من غير قفل (طلب واحد)
+//  2) طلب واحد ذرّي: BEGIN → «حارس» لكل مستند (لو نسخته اتغيرت من بعد ما قريناه الطلب كله بيفشل)
+//     → الكتابات → COMMIT. لو حارس فشل بنعيد من الأول.
+// قبل كده الـ transaction كانت بتمسك قفل الكتابة على الداتا بيز طول 5-6 رحلات شبكة بين Vercel وTurso،
+// فأي مستخدمين بيحفظوا في نفس الوقت كانوا بيستنوا بعض ويتعاد لهم الطلب — وده من أكبر أسباب التقل.
+const GUARD_SQL = "SELECT json(CASE WHEN (SELECT ver FROM docs WHERE path = ?) IS ? THEN '1' ELSE 'conflict' END) AS ok";
+const DUP_SQL = "SELECT json(CASE WHEN EXISTS (SELECT 1 FROM commits WHERE id = ?) THEN 'duplicate' ELSE '1' END) AS ok";
+const SEQ_SQL = "(SELECT CAST(v AS INTEGER) FROM meta WHERE k = 'seq')";
+
+async function commitOnce(conn, args, nowMs, authorize, actor) {
+  if (typeof conn.atomic !== 'function') return commitOnceTx(conn, args, nowMs, authorize, actor);
+  const { writes, reads, id } = args;
+  const touched = [...new Set([...writes.map((w) => w.path), ...reads.map((r) => r.path)])];
+  const pre = [];
+  if (id) pre.push({ sql: 'SELECT 1 AS x FROM commits WHERE id = ?', args: [String(id)] });
+  for (let i = 0; i < touched.length; i += 500) {
+    const chunk = touched.slice(i, i + 500);
+    pre.push({ sql: `SELECT path, data, ver, created_at FROM docs WHERE path IN (${chunk.map(() => '?').join(',')})`, args: chunk });
+  }
+  const preRes = pre.length ? await conn.batch(pre) : [];
+  if (id && preRes[0].rows.length) return { ok: true, duplicate: true };
+  const state = new Map();
+  for (const r of preRes.slice(id ? 1 : 0)) for (const row of r.rows) state.set(row.path, { data: JSON.parse(row.data), ver: row.ver, created: row.created_at });
+    if (authorize) authorize(writes, (p) => (state.has(p) ? state.get(p).data : null));
+    for (const rd of reads) {
+      const cur = state.get(rd.path);
+      if ((cur ? cur.ver : null) !== (rd.ver ?? null)) throw new DbError('aborted', 'المستند اتغير أثناء العملية، بنعيد المحاولة');
+    }
+    const nowTs = tsFromMillis(nowMs);
+    const final = new Map(); // path → {data|null, ver, created}
+    const cur = (p) => (final.has(p) ? final.get(p) : state.get(p) || null);
+    for (const w of writes) {
+      splitPath(w.path);
+      const c = cur(w.path);
+      if (w.type === 'delete') { final.set(w.path, { data: null, ver: c?.ver ?? null, created: null }); continue; }
+      const exists = c && c.data !== null;
+      let data;
+      if (w.type === 'update') {
+        if (!exists) throw new DbError('not-found', `مفيش مستند بالمسار ${w.path} للتعديل`);
+        data = applyUpdate(c.data, w.data || {}, nowTs);
+      } else if (w.merge) data = mergeDeep(exists ? c.data : {}, w.data || {}, nowTs);
+      else data = resolveOps(w.data || {}, undefined, nowTs) || {};
+      // 🔒 الحقول السرية (الباسورد / التحقق بخطوتين) مابتطلعش للمتصفح، فأي حفظ كامل للموظف
+      // (استرجاع نسخة يدوية مثلاً) لازم يحافظ عليها بدل ما يمسحها
+      const hidden = exists ? REDACT[topColl(w.path)] : null;
+      if (hidden && w.type !== 'update') for (const k of hidden) if (!(k in data) && k in c.data) data[k] = c.data[k];
+      // 🛡️ أي باسورد موظف بيوصل بتجزئة SHA القديمة (من شاشة الموظفين في المتصفح) بيتلف بـ scrypt قبل الحفظ
+      if (topColl(w.path) === 'employees' && isLegacyHash(data.pass)) data.pass = wrapLegacyHash(data.pass);
+      // 🆕 رصيد بالسالب (بيع من غير نت اتزامن بعد ما الكمية خلصت، أو تعديل غلط): علامة على الصنف
+      // عشان يظهر في تنبيه «أصناف رصيدها بالسالب» في المخزون بدل ما يعدّي من غير ما حد ياخد باله
+      if (topColl(w.path) === 'inventory' && w.path.split('/').length === 2 && typeof data.quantity === 'number') {
+        if (data.quantity < 0) data.stockNegative = true;
+        else if ('stockNegative' in data) delete data.stockNegative;
+      }
+      final.set(w.path, { data, ver: c?.ver ?? null, created: exists ? c.created : null });
+    }
+    const stmts = [];
+    if (id) stmts.push({ sql: DUP_SQL, args: [String(id)] });
+    for (const p of touched) stmts.push({ sql: GUARD_SQL, args: [p, state.has(p) ? state.get(p).ver : null] });
+    const guards = stmts.length;
+    stmts.push({ sql: "UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k = 'seq'", args: [] });
+    for (const [path, f] of final) {
+      const { parent, coll, id: docId } = splitPath(path);
+      if (f.data === null) {
+        stmts.push({ sql: 'DELETE FROM docs WHERE path = ?', args: [path] });
+        stmts.push({ sql: `INSERT OR REPLACE INTO tombstones (path, parent, seq, deleted_at) VALUES (?, ?, ${SEQ_SQL}, ?)`, args: [path, parent, nowMs] });
+      } else {
+        stmts.push({
+          sql: `INSERT INTO docs (path, parent, coll, id, data, ver, seq, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ${SEQ_SQL}, ?, ?)
+                ON CONFLICT(path) DO UPDATE SET data = excluded.data, ver = docs.ver + 1, seq = excluded.seq, updated_at = excluded.updated_at`,
+          args: [path, parent, coll, docId, JSON.stringify(f.data), f.created ?? nowMs, nowMs],
+        });
+        stmts.push({ sql: 'DELETE FROM tombstones WHERE path = ?', args: [path] });
+      }
+    }
+    if (actor) {
+      const summary = {};
+      for (const [path, f] of final) { const k = `${topColl(path)}:${f.data === null ? 'del' : state.has(path) ? 'upd' : 'new'}`; summary[k] = (summary[k] || 0) + 1; }
+      stmts.push({ sql: `INSERT INTO audit_log (seq, at, emp, name, summary) VALUES (${SEQ_SQL}, ?, ?, ?, ?)`, args: [nowMs, actor.id || '', actor.name || '', JSON.stringify(summary)] });
+    }
+    if (id) stmts.push({ sql: 'INSERT INTO commits (id, at) VALUES (?, ?)', args: [String(id), nowMs] });
+    stmts.push({ sql: "SELECT CAST(v AS INTEGER) AS seq FROM meta WHERE k = 'seq'", args: [] });
+    let res;
+    try { res = await conn.atomic(stmts); } catch (e) {
+      if (Number.isInteger(e.step) && e.step < guards) {
+        if (id && e.step === 0 && /duplicate|malformed|JSON/i.test(String(e.message)) && (await conn.execute('SELECT 1 AS x FROM commits WHERE id = ?', [String(id)])).rows.length) return { ok: true, duplicate: true };
+        throw new DbError('aborted', 'conflict-retry');
+      }
+      throw e;
+    }
+    const seq = Number(res[res.length - 1].rows[0]?.seq || 0);
+    if (Math.random() < 0.01) housekeeping(conn, nowMs).catch(() => {});
+    // أحداث للإشعارات: تذكرة جديدة / صنف نزل لحد الطلب
+    const events = [];
+    for (const [path, f] of final) {
+      const c = topColl(path); const before = state.get(path)?.data || null;
+      if (c === 'tickets' && f.data && !before && path.split('/').length === 2) events.push({ type: 'new_ticket', path, after: f.data });
+      if (c === 'inventory' && f.data && before) events.push({ type: 'inventory_update', path, before, after: f.data });
+    }
+    return { ok: true, seq, events };
+}
+
+async function commitOnceTx(conn, { writes, reads, id }, nowMs, authorize, actor) {
   const tx = await conn.transaction();
   try {
     if (id) {

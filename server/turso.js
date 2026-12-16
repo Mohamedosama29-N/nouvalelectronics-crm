@@ -89,5 +89,26 @@ export function createTursoClient({ url, authToken, fetchImpl = globalThis.fetch
       async rollback() { if (closed) return; try { await send([execReq('ROLLBACK'), { type: 'close' }]); } catch { /* الاتصال اتقفل أصلاً */ } closed = true; },
     };
   }
-  return { execute, batch, transaction, kind: 'turso' };
+  /**
+   * ⚡ transaction كاملة في طلب HTTP واحد (Hrana batch بشروط): BEGIN → الجمل → COMMIT، ولو أي جملة
+   * فشلت الباقي بيتساب وبيحصل ROLLBACK. القفل بيتمسك جوه Turso لمدة تنفيذ الجمل بس (ملّي ثواني)،
+   * بدل ما يفضل ماسك طول رحلات الشبكة بين السيرفر وTurso (اللي كانت بتخلّي المستخدمين يستنوا بعض).
+   */
+  async function atomic(stmts) {
+    const n = stmts.length;
+    const steps = [{ stmt: execReq('BEGIN IMMEDIATE').stmt }];
+    stmts.forEach((st, i) => steps.push({ stmt: execReq(st).stmt, condition: { type: 'ok', step: i } }));
+    steps.push({ stmt: execReq('COMMIT').stmt, condition: { type: 'ok', step: n } });
+    steps.push({ stmt: execReq('ROLLBACK').stmt, condition: { type: 'not', cond: { type: 'ok', step: n + 1 } } });
+    const out = await pipeline([{ type: 'batch', batch: { steps } }, { type: 'close' }]);
+    const r = out.results?.[0];
+    if (!r || r.type === 'error') throw new TursoError(r?.error?.message || 'batch error', 'sql');
+    const res = r.response?.result || {};
+    const errs = res.step_errors || []; const results = res.step_results || [];
+    const bad = errs.findIndex((e) => e);
+    if (bad !== -1) { const e = new TursoError(errs[bad]?.message || 'SQL error', 'sql'); e.step = bad - 1; throw e; }
+    if (!results[n + 1]) throw new TursoError('COMMIT اتساب', 'aborted');
+    return stmts.map((_, i) => toResult({ type: 'ok', response: { result: results[i + 1] } }));
+  }
+  return { execute, batch, transaction, atomic, kind: 'turso' };
 }

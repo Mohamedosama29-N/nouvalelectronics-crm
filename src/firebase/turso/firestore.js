@@ -266,9 +266,10 @@ async function fetchQueryDocs(q) {
   const sq = serializeQuery(q);
   const key = `q:${JSON.stringify(sq)}`;
   try {
-    let all = []; let cur = sq;
+    let all = []; let cur = sq; let seq = null;
     for (;;) {
       const r = await call({ op: 'query', q: cur });
+      if (seq === null && Number.isInteger(r.seq)) seq = r.seq;
       all = all.concat(r.docs);
       if (!r.next) break;
       const remaining = sq.limit ? sq.limit - all.length : null;
@@ -276,13 +277,80 @@ async function fetchQueryDocs(q) {
       cur = { ...sq, start: { values: r.next, inclusive: false }, ...(remaining !== null ? { limit: remaining } : {}) };
     }
     cachePut(key, all);
-    return { docs: all, fromCache: false };
+    return { docs: all, fromCache: false, seq };
   } catch (e) {
     if (e.code !== 'unavailable') throw e;
     const c = await cacheGet(key);
-    if (c) return { docs: c, fromCache: true };
+    if (c) return { docs: c, fromCache: true, seq: null };
     throw e;
   }
+}
+
+// ⚡ تحديث جزئي للاستعلام المفتوح (onSnapshot):
+// قبل كده أي تعديل من أي مستخدم في كوليكشن كان بيخلّي كل شاشة مفتوحة على الكوليكشن ده تعيد تحميل
+// الاستعلام كله (مثلاً فواتير 34 يوم في الداشبورد) — مع كذا مستخدم ده بيبقى آلاف المستندات كل 15 ثانية
+// لكل جهاز، والسيستم يتقل. دلوقتي بنجيب المستندات اللي اتغيرت بس ونحدّث القايمة اللي عندنا.
+const typeRank = (v) => (v === null || v === undefined ? 0 : typeof v === 'boolean' || typeof v === 'number' ? 1 : typeof v === 'string' ? 2 : 3);
+function cmpVal(a, b) {
+  const ta = typeRank(a); const tb = typeRank(b);
+  if (ta !== tb) return ta - tb;
+  if (ta === 1) return Number(a) - Number(b);
+  if (ta === 2) return a < b ? -1 : a > b ? 1 : 0;
+  return 0;
+}
+function cmpDocs(orders) {
+  const key = (d, f) => (f === '__name__' ? d.p.split('/').pop() : getPath(d.d, f) ?? null);
+  return (x, y) => {
+    for (const o of orders) {
+      const c = cmpVal(key(x, o.f), key(y, o.f));
+      if (c) return o.dir === 'desc' ? -c : c;
+    }
+    return 0;
+  };
+}
+const sortable = (sq) => !sq.group && !sq.start && !sq.end && !sq.limitToLast;
+
+function deltaQuery(l) {
+  if (l.kind !== 'query' || l.first || !l.prevRaw || !Number.isInteger(l.seq)) return null;
+  const sq = serializeQuery(l.q);
+  if (!sortable(sq)) return null;
+  return { ...sq, limit: undefined, sinceSeq: l.seq };
+}
+function applyDelta(l, r) {
+  if (!r || r.many || r.next || !Number.isInteger(r.seq)) return null;
+  const sq = serializeQuery(l.q);
+  const got = new Map(r.docs.map((d) => [d.p, d]));
+  const changed = new Set(r.changed || []);
+  const prev = l.prevRaw;
+  let removed = 0;
+  const merged = [];
+  for (const d of prev) {
+    if (got.has(d.p)) continue;
+    if (changed.has(d.p)) { removed += 1; continue; } // اتمسح أو مبقاش مطابق للفلتر
+    merged.push(d);
+  }
+  merged.push(...got.values());
+  const orders = effectiveOrders(sq.filters, sq.orders);
+  const cmp = cmpDocs(orders);
+  let docs = merged.slice().sort(cmp);
+  if (sq.limit) {
+    if (prev.length >= sq.limit) {
+      // القايمة كانت مليانة لحد الـ limit: فيه مستندات برّه عندنا كلها بعد «آخر واحد» القديم في الترتيب.
+      // لو حاجة خرجت، أو مستند من القايمة اتغير ونزل بعد آخر واحد القديم → ممكن مستند من برّه يسبقه → تحميل كامل
+      if (removed > 0) return null;
+      const boundary = prev[prev.length - 1];
+      const prevIds = new Set(prev.map((d) => d.p));
+      if ([...got.values()].some((d) => prevIds.has(d.p) && cmp(d, boundary) > 0)) return null;
+    }
+    docs = docs.slice(0, sq.limit);
+  }
+  if (got.size || removed) cachePut(`q:${JSON.stringify(sq)}`, docs);
+  return { docs, fromCache: false, seq: r.seq, unchanged: !got.size && !removed };
+}
+async function fetchQueryDelta(l) {
+  const dq = deltaQuery(l);
+  if (!dq) return null;
+  return applyDelta(l, await call({ op: 'query', q: dq }));
 }
 async function fetchDocRaw(ref, { cache = true } = {}) {
   const key = `d:${ref.path}`;
@@ -438,6 +506,7 @@ export async function runTransaction(_db, fn, opts = {}) {
 
 // ============================================================ التحديث اللحظي
 const listeners = new Set();
+let listenerSeq = 0;
 let lastSeq = null; let pollTimer = null; let polling = false;
 const parentOfPath = (p) => p.split('/').slice(0, -1).join('/');
 const collOfParent = (p) => p.split('/').pop();
@@ -458,23 +527,10 @@ async function refreshListener(l) {
       const sig = d ? `${d.v}` : 'x';
       if (l.first || sig !== l.sig) { l.sig = sig; l.first = false; if (l.active) l.next(docSnapFrom(l.ref, d, fromCache)); }
     } else {
-      const { docs, fromCache } = await fetchQueryDocs(l.q);
-      const snaps = docs.map((d) => toDocSnap(d, fromCache));
-      const prev = l.prev || new Map(); const prevOrder = l.prevOrder || [];
-      const changes = [];
-      if (l.first) changes.push(...firstChanges(snaps));
-      else {
-        const nowIds = new Set(snaps.map((s) => s.id));
-        prevOrder.forEach((id, i) => { if (!nowIds.has(id)) changes.push({ type: 'removed', doc: new QueryDocumentSnapshot(docFromPath(prev.get(id).path), prev.get(id).raw, prev.get(id).v), oldIndex: i, newIndex: -1 }); });
-        snaps.forEach((s, i) => {
-          const old = prev.get(s.id);
-          if (!old) changes.push({ type: 'added', doc: s, oldIndex: -1, newIndex: i });
-          else if (old.v !== s._ver || prevOrder.indexOf(s.id) !== i) changes.push({ type: 'modified', doc: s, oldIndex: prevOrder.indexOf(s.id), newIndex: i });
-        });
-      }
-      l.prev = new Map(snaps.map((s) => [s.id, { v: s._ver, raw: s._raw, path: s.ref.path }]));
-      l.prevOrder = snaps.map((s) => s.id);
-      if ((l.first || changes.length) && l.active) { l.first = false; l.next(new QuerySnapshot(l.q, snaps, changes, fromCache)); }
+      let res = null;
+      if (!l.first) { try { res = await fetchQueryDelta(l); } catch (e) { if (e.code === 'unavailable') throw e; res = null; } }
+      if (!res) res = await fetchQueryDocs(l.q);
+      deliverQuery(l, res);
     }
   } catch (e) {
     if (l.active && e.code !== 'unavailable') { l.error?.(e); }
@@ -482,6 +538,32 @@ async function refreshListener(l) {
     l.busy = false;
     if (l.again) { l.again = false; refreshListener(l); }
   }
+}
+
+function deliverQuery(l, res) {
+  if (res.unchanged) { l.seq = res.seq; return; }
+  const { docs, fromCache } = res;
+  l.seq = res.seq ?? null;
+  l.prevRaw = fromCache ? null : docs;
+  const snaps = docs.map((d) => toDocSnap(d, fromCache));
+  const prev = l.prev || new Map(); const prevOrder = l.prevOrder || [];
+  const changes = [];
+  if (l.first) changes.push(...firstChanges(snaps));
+  else {
+    const nowIds = new Set(snaps.map((s) => s.id));
+    // ⚡ indexOf جوه اللوب كان O(n²): قايمة 5000 مستند = 25 مليون عملية في كل تحديث (المتصفح يهنّج)
+    const prevIdx = new Map(prevOrder.map((id, i) => [id, i]));
+    prevOrder.forEach((id, i) => { if (!nowIds.has(id)) changes.push({ type: 'removed', doc: new QueryDocumentSnapshot(docFromPath(prev.get(id).path), prev.get(id).raw, prev.get(id).v), oldIndex: i, newIndex: -1 }); });
+    snaps.forEach((s, i) => {
+      const old = prev.get(s.id);
+      const oi = prevIdx.get(s.id);
+      if (!old) changes.push({ type: 'added', doc: s, oldIndex: -1, newIndex: i });
+      else if (old.v !== s._ver || oi !== i) changes.push({ type: 'modified', doc: s, oldIndex: oi, newIndex: i });
+    });
+  }
+  l.prev = new Map(snaps.map((s) => [s.id, { v: s._ver, raw: s._raw, path: s.ref.path }]));
+  l.prevOrder = snaps.map((s) => s.id);
+  if ((l.first || changes.length) && l.active) { l.first = false; l.next(new QuerySnapshot(l.q, snaps, changes, fromCache)); }
 }
 
 const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -498,10 +580,24 @@ async function poll() {
     if (readOutbox().length) flushOutbox();
     if (lastSeq === null) { lastSeq = (await call({ op: 'changes', since: -1 })).seq; }
     else {
-      const r = await call({ op: 'changes', since: lastSeq });
+      // ⚡ طلب واحد: اللي اتغير + التحديث الجزئي لكل الاستعلامات المفتوحة (بدل طلب لكل شاشة)
+      const queries = [];
+      for (const l of listeners) {
+        if (!l.active || l.busy) continue;
+        const dq = deltaQuery(l);
+        if (dq) queries.push({ key: l.key, q: dq });
+      }
+      const r = await call({ op: 'sync', since: lastSeq, queries });
       lastSeq = r.seq;
       if (r.reset) listeners.forEach(refreshListener);
-      else if (r.parents.length) for (const l of listeners) if (affects(l, r.parents)) refreshListener(l);
+      else if (r.parents.length) {
+        for (const l of listeners) {
+          if (!affects(l, r.parents)) continue;
+          const raw = r.results?.[l.key];
+          const res = raw && !l.busy && l.active ? applyDelta(l, raw) : null;
+          if (res) deliverQuery(l, res); else refreshListener(l);
+        }
+      }
     }
   } catch { /* النت قاطع: نحاول تاني */ }
   pollTimer = setTimeout(poll, nextDelay());
@@ -533,7 +629,7 @@ export function onSnapshot(ref, ...args) {
   if (typeof args[i] === 'function') { next = args[i]; error = args[i + 1]; } else { next = (s) => args[i]?.next?.(s); error = (e) => args[i]?.error?.(e); }
   const isDoc = ref?.type === 'document';
   const l = {
-    active: true, first: true, next, error: typeof error === 'function' ? error : null,
+    key: `l${++listenerSeq}`, active: true, first: true, next, error: typeof error === 'function' ? error : null,
     kind: isDoc ? 'doc' : 'query', ref: isDoc ? ref : null, q: isDoc ? null : ref,
     parent: isDoc ? parentOfPath(ref.path) : (ref._group ? null : (ref._parent ?? ref.path)), group: isDoc ? null : ref._group || null,
   };
@@ -553,3 +649,6 @@ export async function tursoSearch(coll, text, opts = {}) {
 
 /** حالة الاتصال بـ Turso (للتشخيص) */
 export async function tursoPing() { return call({ op: 'ping' }); }
+
+/** للتجارب: دورة تحديث فورية (بدل استنى 15 ثانية) */
+export async function __pollNow() { if (pollTimer) clearTimeout(pollTimer); polling = true; await poll(); }

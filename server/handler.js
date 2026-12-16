@@ -118,6 +118,19 @@ export async function handleDbRequest(body, authHeader, env = process.env, ctx =
         return ok(`{"docs":[${rows.map((r) => `{"p":${JSON.stringify(r.path)},"v":${r.ver},"d":${r.data}}`).join(',')}]}`);
       }
       case 'changes': return ok(JSON.stringify(await changes(c, Number.isFinite(Number(b.since)) ? Number(b.since) : -1)));
+      case 'sync': {
+        // ⚡ طلب واحد كل دورة تحديث: «إيه اللي اتغير» + التحديث الجزئي لكل الاستعلامات المفتوحة اللي اتأثرت.
+        // قبل كده كل شاشة مفتوحة كانت بتبعت طلب لوحدها (= استدعاء Vercel لكل واحد) بعد كل تعديل.
+        const since = Number.isFinite(Number(b.since)) ? Number(b.since) : -1;
+        const ch = await changes(c, since);
+        const parents = new Set(ch.parents);
+        const qs = ch.reset ? [] : (Array.isArray(b.queries) ? b.queries : []).slice(0, 40)
+          .filter((x) => x && x.q && !x.q.group && Number.isInteger(x.q.sinceSeq) && parents.has(String(x.q.parent)));
+        // نتايج runQuery نص JSON جاهز، فبنركّبها في الرد من غير ما نفكها ونرجع نعملها
+        const outs = (await Promise.all(qs.map((x) => runQuery(c, scopeQuery(x.q, emp)).then((t) => [x.key, t]).catch(() => null)))).filter(Boolean);
+        const results = outs.map(([k, t]) => `${JSON.stringify(String(k))}:${t}`).join(',');
+        return ok(`${JSON.stringify(ch).slice(0, -1)},"results":{${results}}}`);
+      }
       default: throw new DbError('invalid-argument', `عملية غير معروفة: ${b.op}`);
     }
   } catch (e) {
