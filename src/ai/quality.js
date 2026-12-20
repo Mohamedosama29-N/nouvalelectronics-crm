@@ -6,6 +6,7 @@ import { TICKET_TERMINAL_STATUSES } from '../constants/tickets';
 import { toDate, ticketWarehouseOf } from '../utils/liveStats';
 import { analyzeTicket, quantile } from './repairTime';
 import { normalizeArabic } from './ticketAssist';
+import { ticketDue } from '../utils/ticketTotals';
 
 const DAY = 86400000;
 const norm = (s) => normalizeArabic(String(s || '')).trim();
@@ -147,7 +148,7 @@ function scorecard(tickets, keyOf, { from, to, slaHours = { high: 4, medium: 24,
     if (a && a.outcome === 'repaired' && a.completedAt >= from && a.completedAt < to) {
       const g = get(k);
       g.completed.push(a);
-      g.revenue += Number(t.totalCost) || 0;
+      g.revenue += ticketDue(t);
       const s = satisfactionOf(t); if (s) g.rated.push(t);
     }
   });

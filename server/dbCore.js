@@ -160,6 +160,12 @@ export function buildQuery(q, { select = 'path, id, data, ver', countOnly = fals
 }
 
 // 🙈 حقول سرية عمرها ما بتطلع للمتصفح (الباسورد، مفتاح التحقق بخطوتين...)
+const MONEY_FIELDS = {
+  tickets: ['totalPaid', 'totalCost', 'remaining', 'estimatedCost', 'grandTotal', 'taxAmount', 'feesTotal'],
+  transactions: ['finalTotal', 'total', 'totalPaid', 'remaining', 'subtotal', 'discountAmount', 'taxAmount'],
+  inventory: ['price', 'cost', 'quantity', 'minStock'],
+  expenses: ['amount'],
+};
 export const REDACT = { employees: ['pass', 'totpSecret', 'totpPending'] };
 // collections داخلية: لا قراءة ولا كتابة من المتصفح
 export const HIDDEN = new Set(['password_resets', 'loginThrottle', 'authLinks']);
@@ -324,6 +330,9 @@ async function commitOnce(conn, args, nowMs, authorize, actor) {
       if (hidden && w.type !== 'update') for (const k of hidden) if (!(k in data) && k in c.data) data[k] = c.data[k];
       // 🛡️ أي باسورد موظف بيوصل بتجزئة SHA القديمة (من شاشة الموظفين في المتصفح) بيتلف بـ scrypt قبل الحفظ
       if (topColl(w.path) === 'employees' && isLegacyHash(data.pass)) data.pass = wrapLegacyHash(data.pass);
+      // 🛡️ المبالغ لازم تتخزن أرقام: «150» كنص كان بيتلزق في الجمع ("0"+"150" = "0150") وبوّظ التقارير
+      const MONEY = MONEY_FIELDS[topColl(w.path)];
+      if (MONEY && w.path.split('/').length === 2) for (const k of MONEY) if (typeof data[k] === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(data[k])) data[k] = Number(data[k]);
       // 🆕 رصيد بالسالب (بيع من غير نت اتزامن بعد ما الكمية خلصت، أو تعديل غلط): علامة على الصنف
       // عشان يظهر في تنبيه «أصناف رصيدها بالسالب» في المخزون بدل ما يعدّي من غير ما حد ياخد باله
       if (topColl(w.path) === 'inventory' && w.path.split('/').length === 2 && typeof data.quantity === 'number') {
@@ -417,6 +426,9 @@ async function commitOnceTx(conn, { writes, reads, id }, nowMs, authorize, actor
       if (hidden && w.type !== 'update') for (const k of hidden) if (!(k in data) && k in c.data) data[k] = c.data[k];
       // 🛡️ أي باسورد موظف بيوصل بتجزئة SHA القديمة (من شاشة الموظفين في المتصفح) بيتلف بـ scrypt قبل الحفظ
       if (topColl(w.path) === 'employees' && isLegacyHash(data.pass)) data.pass = wrapLegacyHash(data.pass);
+      // 🛡️ المبالغ لازم تتخزن أرقام: «150» كنص كان بيتلزق في الجمع ("0"+"150" = "0150") وبوّظ التقارير
+      const MONEY = MONEY_FIELDS[topColl(w.path)];
+      if (MONEY && w.path.split('/').length === 2) for (const k of MONEY) if (typeof data[k] === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(data[k])) data[k] = Number(data[k]);
       // 🆕 رصيد بالسالب (بيع من غير نت اتزامن بعد ما الكمية خلصت، أو تعديل غلط): علامة على الصنف
       // عشان يظهر في تنبيه «أصناف رصيدها بالسالب» في المخزون بدل ما يعدّي من غير ما حد ياخد باله
       if (topColl(w.path) === 'inventory' && w.path.split('/').length === 2 && typeof data.quantity === 'number') {

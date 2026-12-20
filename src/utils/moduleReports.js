@@ -5,6 +5,7 @@
 
 import { TICKET_STATUSES, TICKET_TERMINAL_STATUSES } from '../constants/tickets';
 import { USER_ROLES } from '../constants/roles';
+import { ticketDue } from './ticketTotals';
 import {
   PRIORITY_LABELS, RETURN_STATUS_LABELS, TRANSFER_STATUS_LABELS, amountOf, buildCustomerStats,
   buildFinanceStats, buildInventoryStats, buildReturnsStats, buildSalesSeriesByDays, buildTicketStats,
@@ -151,7 +152,7 @@ const tickets = {
         rows: [...rows].sort((a, b) => (toDate(b.createdAt) || 0) - (toDate(a.createdAt) || 0)).map((t) => ({
           'رقم التذكرة': t.ticketNumber || t.id.slice(0, 6), 'العميل': t.customerName || '-', 'الجهاز': t.device || t.deviceType || '-',
           'الحالة': statusLabel(t.status), 'الأولوية': PRIORITY_LABELS[t.priority] || t.priority || '-',
-          'الفني': t.assignedTechnician || '-', 'التكلفة': Number(t.totalCost) || Number(t.estimatedCost) || 0,
+          'الفني': t.assignedTechnician || '-', 'التكلفة': ticketDue(t) || Number(t.estimatedCost) || 0,
           'تاريخ الإنشاء': fmtDate(t.createdAt)
         }))
       }

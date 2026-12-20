@@ -83,6 +83,8 @@ export function makeAuthorizer(emp) {
       }
       if (coll === 'warehouses' && !can('manageWarehouses')) deny('مش عندك صلاحية إدارة الفروع');
       const isCreate = segs.length === 2 && w.type !== 'delete' && !before(w.path);
+      // 📦 الموظف «مالوش مخزن»: مايقدرش يحرّك المخزون بنفسه (لا بيع ولا صرف على تذكرة) — لازم طلب من المخزن الرئيسي
+      if (coll === 'inventory' && !admin && p.requestPartsOnly === true) deny('مالكش مخزن — اطلب القطع من المخزن الرئيسي');
       // 🛡️ الفاتورة بعد ما تتعمل: غير الأدمن يقدر يسجّل دفعات عليها بس — مش يغيّر إجماليها أو أصنافها
       // (قبل كده أي موظف مسجّل دخول يقدر يعدّل finalTotal لفاتورة من المتصفح والتقارير تتغير)
       if (coll === 'transactions' && segs.length === 2 && !admin && !isCreate && w.type !== 'delete') {

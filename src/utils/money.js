@@ -74,9 +74,10 @@ export function paidByMethod(t) {
 export function computeInvoiceTotals(cart = [], invoice = {}, settings = {}) {
   let subtotal = 0;
   let servicesAmount = 0;
+  let taxableServices = 0; // 🆕 فك وتركيب جاي من تذكرة عليه ضريبة (taxable)
   cart.forEach((item) => {
     const q = num(item.quantity) || 1;
-    if (item.isService) servicesAmount += num(item.price) * q;
+    if (item.isService) { servicesAmount += num(item.price) * q; if (item.taxable) taxableServices += num(item.price) * q; }
     else subtotal += (item.underWarranty ? 0 : num(item.price)) * q;
   });
   const dv = num(invoice.discount);
@@ -84,9 +85,9 @@ export function computeInvoiceTotals(cart = [], invoice = {}, settings = {}) {
   discountAmount = Math.max(0, Math.min(discountAmount, subtotal));
   const taxableAmount = Math.max(0, subtotal - discountAmount);
   // 🛠️ قبل كده `Number(taxRate) || 14` كان بيخلّي نسبة 0% تتحسب 14%
-  const rawRate = settings.taxRate;
+  const rawRate = invoice.taxRate ?? settings.taxRate; // فاتورة من تذكرة: نسبة التذكرة نفسها
   const taxRate = rawRate === undefined || rawRate === null || rawRate === '' ? 14 : num(rawRate);
-  const taxAmount = invoice.taxEnabled ? taxableAmount * (taxRate / 100) : 0;
+  const taxAmount = invoice.taxEnabled ? (taxableAmount + taxableServices) * (taxRate / 100) : 0;
   const fee = (settings.installationFees || []).find((f) => f.id === invoice.installationFeeId);
   const installAmount = num(fee?.value);
   const finalTotal = Math.round(taxableAmount + taxAmount + installAmount + servicesAmount);

@@ -77,13 +77,15 @@ export function ItemMovementModal({ item, warehouseMap, onClose }) {
           const done = t.status === 'received' || legacyDone;
           const open = ['pending', 'approved', 'shipped'].includes(t.status) && !legacyDone;
           if (!done && !open) return; // مرفوض
+          // 📦 طلب قطع لتذكرة: الصرف بيظهر من التذكرة نفسها («صرف على تذكرة») فمش بنكرره هنا
+          if (t.purpose === 'ticket' && done) return;
           out.push({
             date: toDate(done ? (t.receivedAt || t.processedAt || t.createdAt) : t.createdAt),
-            kind: isIn ? 'تحويل وارد' : 'تحويل صادر',
+            kind: t.purpose === 'invoice' ? 'صرف لفاتورة معلّقة' : t.purpose === 'ticket' ? 'طلب لتذكرة (مستني)' : isIn ? 'تحويل وارد' : 'تحويل صادر',
             delta: done ? (isIn ? qty : -qty) : 0,
             pending: !done, qty,
             ref: d.id.slice(0, 8),
-            who: isIn ? whName(t.fromWarehouseId) : whName(t.toWarehouseId),
+            who: t.targetLabel || (isIn ? whName(t.fromWarehouseId) : whName(t.toWarehouseId)),
             by: t.receivedBy || t.processedBy || t.requestedBy || '-'
           });
         });

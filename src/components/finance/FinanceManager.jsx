@@ -51,6 +51,8 @@ function getRangeStart(rangeKey) {
   }
 }
 
+const fmtMoney = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
+
 export function FinanceManager({ appUser, systemSettings }) {
   const [range, setRange] = useState('month');
   const [loading, setLoading] = useState(true);
@@ -249,27 +251,29 @@ export function FinanceManager({ appUser, systemSettings }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
               <div className="flex items-center gap-2 text-emerald-600 mb-2"><TrendingUp size={18}/> <span className="text-xs font-bold">الإيرادات</span></div>
-              <p className="text-2xl font-black text-slate-800 dark:text-white">{(revenue + maintenance).toLocaleString()} ج</p>
-              <p className="text-[11px] text-slate-500 mt-1">مبيعات {revenue.toLocaleString()} ج · صيانة {maintenance.toLocaleString()} ج</p>
+              <p className="text-2xl font-black text-slate-800 dark:text-white break-words">{fmtMoney(revenue + maintenance)} ج</p>
+              <p className="text-[11px] text-slate-500 mt-1">مبيعات {fmtMoney(revenue)} ج · صيانة {fmtMoney(maintenance)} ج</p>
             </div>
             <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
-              <div className="flex items-center gap-2 text-amber-600 mb-2"><TrendingDown size={18}/> <span className="text-xs font-bold">قيمة مرتجعات القطع (حركة مخزون — مش بتتخصم)</span></div>
-              <p className="text-2xl font-black text-slate-800 dark:text-white">{refunds.toLocaleString()} ج</p>
+              <div className="flex items-center gap-2 text-amber-600 mb-2"><TrendingDown size={18}/> <span className="text-xs font-bold">مرتجعات القطع</span></div>
+              <p className="text-2xl font-black text-slate-800 dark:text-white break-words">{fmtMoney(refunds)} ج</p>
+              <p className="text-[11px] text-slate-500 mt-1">حركة مخزون للعلم — مش بتتخصم من الربح</p>
             </div>
             <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
               <div className="flex items-center gap-2 text-rose-600 mb-2"><DollarSign size={18}/> <span className="text-xs font-bold">المصروفات</span></div>
-              <p className="text-2xl font-black text-slate-800 dark:text-white">{totalExpenses.toLocaleString()} ج</p>
+              <p className="text-2xl font-black text-slate-800 dark:text-white break-words">{fmtMoney(totalExpenses)} ج</p>
             </div>
             <div className={`p-5 rounded-2xl border ${netProfit >= 0 ? 'bg-teal-50 dark:bg-teal-900/20 border-teal-100 dark:border-teal-800' : 'bg-rose-50 dark:bg-rose-900/20 border-rose-100 dark:border-rose-800'}`}>
               <div className={`flex items-center gap-2 mb-2 ${netProfit >= 0 ? 'text-teal-600' : 'text-rose-600'}`}><Wallet size={18}/> <span className="text-xs font-bold">صافي الربح</span></div>
-              <p className="text-2xl font-black text-slate-800 dark:text-white">{netProfit.toLocaleString()} ج</p>
+              <p className="text-2xl font-black text-slate-800 dark:text-white break-words">{fmtMoney(netProfit)} ج</p>
+              <p className="text-[11px] text-slate-500 mt-1">الإيرادات − المصروفات</p>
             </div>
           </div>
 
           {/* الرسم البياني */}
           {dailyRevenue.length > 0 && (
             <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700">
-              <AdvancedCharts data={dailyRevenue} type="line" title="الإيرادات اليومية" />
+              <AdvancedCharts data={dailyRevenue} type="line" title="المبيعات اليومية" />
             </div>
           )}
           {expensesByCategory.length > 0 && (

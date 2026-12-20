@@ -6,6 +6,7 @@ import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firest
 import { db } from '../firebase/config';
 import { TICKET_STATUSES, TICKET_TERMINAL_STATUSES } from '../constants/tickets';
 import { firstName } from '../ai/redact';
+import { ticketDue, ticketRemaining } from './ticketTotals';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 export function makeTrackToken(len = 24) {
@@ -29,8 +30,8 @@ export const stepIndexOf = (status) => Math.max(0, PUBLIC_STEPS.findIndex((s) =>
 
 export function buildPublicView(t, { centerName = '', company = '', companyPhone = '' } = {}) {
   const showMoney = ['waiting_customer_approval_cost', 'contacted_customer', 'customer_approved_cost'].includes(t.status);
-  const cost = Number(t.totalCost) || Number(t.estimatedCost) || 0;
-  const remaining = Number(t.remaining) || Math.max(0, cost - (Number(t.totalPaid) || 0));
+  const cost = ticketDue(t) || Number(t.estimatedCost) || 0; // الإجمالي للعميل (قطع + فك وتركيب + ضريبة)
+  const remaining = ticketDue(t) ? ticketRemaining(t) : Math.max(0, cost - (Number(t.totalPaid) || 0));
   return {
     ticketNumber: t.ticketNumber || '',
     customerFirstName: firstName(t.customerName),

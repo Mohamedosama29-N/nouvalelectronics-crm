@@ -24,6 +24,7 @@ import { showConfirm, showError, showSuccess } from '../../utils/alerts';
 import { formatDate } from '../../utils/format';
 import { buildInventorySearchTokens, normalizeSearch } from '../../utils/search';
 import { exportToCSV } from '../../utils/exportUtils';
+import { CONSUME_WAREHOUSE, fulfillPartsRequest, markPartsRequestRejected, mustRequestParts } from '../../utils/partsRequest';
 
 // 🆕 مراحل التحويل: pending (طلب) → approved (تمت الموافقة) → shipped (تم الإرسال للمخزن)
 // → received (تم الاستلام). الخصم والإضافة الفعلية للمخزون بتحصل في مرحلة الاستلام بس،
@@ -120,13 +121,16 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
   const [selectedTransferForLog, setSelectedTransferForLog] = useState(null);
 
   const currentWarehouseId = appUser.assignedWarehouseId || 'main';
-  const isMainWarehouse = currentWarehouseId === 'main' || appUser.role === 'admin' || appUser.role === 'main_warehouse_manager';
+  // الموظف اللي «مالوش مخزن» مش بيتحسب مخزن رئيسي حتى لو فرعه المسجّل main
+  const isMainWarehouse = appUser.role === 'admin' || appUser.role === 'main_warehouse_manager' || (currentWarehouseId === 'main' && !mustRequestParts(appUser));
   // 🆕 الفرع يشوف كمية المخزن الرئيسي بس لو معاه صلاحية «رؤية الكمية المتاحة» — غير كده بيشوف متوفر/غير متوفر
   const canSeeSourceQty = isMainWarehouse || appUser.permissions?.viewSourceStock === true;
   const mainName = warehouseMap?.main || 'المخزن الرئيسي';
   const canReject = appUser.permissions?.rejectTransfer || isMainWarehouse;
 
   // الموافقة والإرسال والرفض: المخزن الرئيسي/الأدمن أو صاحب صلاحية approveTransfer
+  // 📦 طلبات قطع الغيار للموظف اللي مالوش مخزن: الوجهة تذكرة/فاتورة مش مخزن
+  const destName = (r) => (r?.toWarehouseId === CONSUME_WAREHOUSE ? `📦 ${r.targetLabel || 'تذكرة/فاتورة'}` : (warehouseMap[r?.toWarehouseId] || r?.toWarehouseId || ''));
   const canActOnTransfer = () => isMainWarehouse || !!appUser.permissions?.approveTransfer;
   // الاستلام: مستخدمو المخزن المحوَّل إليه فقط (والأدمن) - وبكود الاستلام
   const canReceiveTransfer = (t) => t.toWarehouseId === currentWarehouseId || appUser.role === 'admin';
@@ -134,7 +138,9 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
   useEffect(() => {
     let q = query(collection(db, 'transfers'), orderBy('createdAt', 'desc'));
     
-    if (!appUser.permissions?.viewAllWarehouses) {
+    if (mustRequestParts(appUser) && !appUser.permissions?.viewAllWarehouses) {
+      q = query(q, where('requestedById', '==', appUser.id));
+    } else if (!appUser.permissions?.viewAllWarehouses) {
       if (isMainWarehouse) {
         q = query(q, where('fromWarehouseId', '==', 'main'));
       } else {
@@ -329,9 +335,24 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
 
   // المرحلة 1: الموافقة - مفيش حركة مخزون هنا، بس تأكيد إن الكمية متاحة
   const handleApprove = async (req) => {
+    if (req.purpose === 'ticket' || req.purpose === 'invoice') {
+      const ok = await showConfirm('موافقة وصرف قطع الغيار', `الموافقة على (${summarizeItems(req)}) لـ${req.targetLabel || ''}؟\nالقطع هتتخصم من ${warehouseMap[req.fromWarehouseId] || req.fromWarehouseId} على طول و${req.purpose === 'ticket' ? 'تتضاف على التذكرة' : 'تتحجز للفاتورة المعلّقة'}، والطلب يتقفل.`);
+      if (!ok) return;
+      setGlobalLoading(true);
+      try {
+        await fulfillPartsRequest(req, appUser);
+        await logUserActivity(appUser, 'صرف قطع غيار على طلب', `${summarizeItems(req)} لـ${req.targetLabel || ''}`);
+        showSuccess(req.purpose === 'ticket' ? 'اتصرفت القطع واتضافت على التذكرة' : 'اتصرفت القطع — الفاتورة جاهزة للتكملة عند الموظف');
+      } catch (e) {
+        console.error(e);
+        showError(e.message || 'فشل صرف القطع');
+      }
+      setGlobalLoading(false);
+      return;
+    }
     const confirmed = await showConfirm(
       'الموافقة على التحويل',
-      `الموافقة على تحويل (${summarizeItems(req)}) لفرع ${warehouseMap[req.toWarehouseId]}؟`
+      `الموافقة على تحويل (${summarizeItems(req)}) لفرع ${destName(req)}؟`
     );
     if (!confirmed) return;
 
@@ -353,10 +374,10 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
           action: 'تمت الموافقة على التحويل',
           timestamp: new Date().toISOString(),
           by: appUser.name,
-          details: `تمت الموافقة على تحويل (${summarizeItems(req)}) إلى ${warehouseMap[req.toWarehouseId]} - بانتظار الإرسال`
+          details: `تمت الموافقة على تحويل (${summarizeItems(req)}) إلى ${destName(req)} - بانتظار الإرسال`
         }]
       });
-      await logUserActivity(appUser, 'موافقة على تحويل مخزني', `تمت الموافقة لفرع ${warehouseMap[req.toWarehouseId]} على: ${summarizeItems(req)}`);
+      await logUserActivity(appUser, 'موافقة على تحويل مخزني', `تمت الموافقة لفرع ${destName(req)} على: ${summarizeItems(req)}`);
       showSuccess("تمت الموافقة. اضغط \"تم الإرسال\" لما القطعة تتجهّز.");
     } catch (e) {
       console.error(e);
@@ -380,19 +401,19 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
         action: reissue ? 'إعادة إصدار كود الاستلام' : 'تم الإرسال للمخزن المحوَّل إليه',
         timestamp: new Date().toISOString(),
         by: appUser.name,
-        details: reissue ? 'تم إصدار كود استلام جديد وإلغاء القديم' : `تم إرسال (${summarizeItems(req)}) إلى ${warehouseMap[req.toWarehouseId]} - الاستلام بكود`
+        details: reissue ? 'تم إصدار كود استلام جديد وإلغاء القديم' : `تم إرسال (${summarizeItems(req)}) إلى ${destName(req)} - الاستلام بكود`
       }]
     });
     return code;
   };
 
   const handleShip = async (req) => {
-    const confirmed = await showConfirm('تأكيد الإرسال', `هل تم إرسال (${summarizeItems(req)}) إلى ${warehouseMap[req.toWarehouseId]}؟ هيتم إصدار كود الاستلام.`);
+    const confirmed = await showConfirm('تأكيد الإرسال', `هل تم إرسال (${summarizeItems(req)}) إلى ${destName(req)}؟ هيتم إصدار كود الاستلام.`);
     if (!confirmed) return;
     setGlobalLoading(true);
     try {
       const code = await issueCode(req);
-      await logUserActivity(appUser, 'إرسال تحويل مخزني', `تم إرسال: ${summarizeItems(req)} إلى ${warehouseMap[req.toWarehouseId]}`);
+      await logUserActivity(appUser, 'إرسال تحويل مخزني', `تم إرسال: ${summarizeItems(req)} إلى ${destName(req)}`);
       setCodeModal({ req, code });
     } catch (e) {
       console.error(e);
@@ -529,12 +550,12 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
             action: 'تم الاستلام',
             timestamp: new Date().toISOString(),
             by: appUser.name,
-            details: `تم خصم (${summarizeItems(req)}) من ${warehouseMap[req.fromWarehouseId]} وإضافتها إلى ${warehouseMap[req.toWarehouseId]} بعد التحقق من الكود`
+            details: `تم خصم (${summarizeItems(req)}) من ${warehouseMap[req.fromWarehouseId]} وإضافتها إلى ${destName(req)} بعد التحقق من الكود`
           }]
         });
       });
 
-      await logUserActivity(appUser, 'استلام تحويل مخزني', `تم استلام: ${summarizeItems(req)} في ${warehouseMap[req.toWarehouseId]}`);
+      await logUserActivity(appUser, 'استلام تحويل مخزني', `تم استلام: ${summarizeItems(req)} في ${destName(req)}`);
       showSuccess("تم الاستلام وإضافة القطعة لمخزنك بنجاح!");
       setReceivingReq(null);
       setReceiveCodeInput('');
@@ -567,7 +588,10 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
         log: updatedLog
       });
       
-      await logUserActivity(appUser, 'رفض تحويل مخزني', `رفض طلب فرع ${warehouseMap[rejectingReq.toWarehouseId]} بسبب: ${rejectReason}`);
+      if (rejectingReq.purpose) {
+        try { await markPartsRequestRejected(rejectingReq, rejectReason, appUser); } catch (e2) { console.warn('parts request reject', e2); }
+      }
+      await logUserActivity(appUser, 'رفض تحويل مخزني', `رفض طلب فرع ${destName(rejectingReq)} بسبب: ${rejectReason}`);
       showSuccess("تم رفض الطلب بنجاح");
       setRejectingReq(null);
       setRejectReason('');
@@ -589,7 +613,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
   const uniqueWarehouses = [...new Set([
     ...transfers.map(t => t.toWarehouseId),
     ...transfers.map(t => t.fromWarehouseId)
-  ])];
+  ])].filter(w => w && w !== CONSUME_WAREHOUSE);
 
   const getPriorityColor = (priority) => {
     switch(priority) {
@@ -645,7 +669,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
           <button
             onClick={() => exportToCSV(filteredTransfers.map(req => ({
               'من': warehouseMap[req.fromWarehouseId] || req.fromWarehouseId,
-              'إلى': warehouseMap[req.toWarehouseId] || req.toWarehouseId,
+              'إلى': destName(req),
               'الأصناف': summarizeItems(req),
               'السيريال': getTransferItems(req).map(i => i.serialNumber).join(' | '),
               'إجمالي الكمية': totalQty(req),
@@ -909,7 +933,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                     pendingRequests.map(req => (
                       <tr key={req.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                         <td className="p-4 font-black text-teal-700 dark:text-teal-400">{warehouseMap[req.fromWarehouseId]}</td>
-                        <td className="p-4 font-black text-teal-700 dark:text-teal-400">{warehouseMap[req.toWarehouseId]}</td>
+                        <td className="p-4 font-black text-teal-700 dark:text-teal-400">{destName(req)}</td>
                         <td className="p-4">
                           {getTransferItems(req).map((it, idx) => (
                             <div key={idx} className="mb-1 last:mb-0">
@@ -1014,7 +1038,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                     processedRequests.map(req => (
                       <tr key={req.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                         <td className="p-4 font-bold text-slate-700 dark:text-slate-300">{warehouseMap[req.fromWarehouseId]}</td>
-                        <td className="p-4 font-bold text-slate-700 dark:text-slate-300">{warehouseMap[req.toWarehouseId]}</td>
+                        <td className="p-4 font-bold text-slate-700 dark:text-slate-300">{destName(req)}</td>
                         <td className="p-4">
                           {getTransferItems(req).map((it, idx) => (
                             <div key={idx} className="mb-1 last:mb-0">
@@ -1070,7 +1094,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
             <KeyRound className="mx-auto text-amber-500 mb-2" size={32}/>
             <h3 className="font-black text-lg text-slate-800 dark:text-white mb-1">كود الاستلام</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              {summarizeItems(codeModal.req)} - إلى {warehouseMap[codeModal.req.toWarehouseId]}
+              {summarizeItems(codeModal.req)} - إلى {destName(codeModal.req)}
             </p>
             <div className="text-4xl font-black font-mono tracking-[0.4em] bg-slate-50 dark:bg-slate-900 rounded-2xl py-4 mb-3 text-slate-800 dark:text-white" dir="ltr">{codeModal.code}</div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">سلّم الكود ده للمخزن المستلم - مش هيقدر يستلم من غيره.</p>
@@ -1120,7 +1144,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
             </h3>
             <form onSubmit={submitReject}>
               <p className="text-sm font-bold text-slate-600 dark:text-slate-400 mb-2">
-                أنت تقوم برفض طلب ({summarizeItems(rejectingReq)}) لفرع ({warehouseMap[rejectingReq.toWarehouseId]})
+                أنت تقوم برفض طلب ({summarizeItems(rejectingReq)}) لفرع ({destName(rejectingReq)})
               </p>
               <textarea 
                 required

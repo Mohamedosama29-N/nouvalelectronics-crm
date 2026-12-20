@@ -2,6 +2,7 @@
 // أرصدة الموردين، الجرد، الخزنة والورديات، كشف حساب العميل، والأرباح الحقيقية.
 import { toDate, isSale } from '../utils/liveStats';
 import { paymentsOf, txAmount, txPaid, txRemaining } from '../utils/money';
+import { ticketDue, ticketRemaining } from '../utils/ticketTotals';
 
 const n = (v) => Number(v) || 0;
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -100,7 +101,7 @@ export function customerStatement(sales = [], tickets = []) {
   const rows = [];
   sales.filter(isSale).forEach((t) => rows.push({ date: toDate(t.timestamp), kind: 'فاتورة', ref: t.invoiceNumber || '', desc: (t.items || []).map((i) => i.name).filter(Boolean).join('، ').slice(0, 80), amount: txAmount(t), paid: Math.min(txPaid(t), txAmount(t)), remaining: txRemaining(t) }));
   sales.filter((t) => t.type === 'return').forEach((t) => rows.push({ date: toDate(t.timestamp), kind: 'مرتجع', ref: t.invoiceNumber || '', desc: t.itemName || '', amount: -Math.abs(n(t.finalTotal)), paid: -Math.abs(n(t.finalTotal)), remaining: 0 }));
-  tickets.forEach((t) => { if (n(t.totalCost) > 0) rows.push({ date: toDate(t.createdAt), kind: 'صيانة', ref: t.ticketNumber || '', desc: [t.device, t.deviceModel].filter(Boolean).join(' '), amount: n(t.totalCost), paid: n(t.totalPaid), remaining: Math.max(0, n(t.totalCost) - n(t.totalPaid)) }); });
+  tickets.forEach((t) => { const due = ticketDue(t); if (due > 0) rows.push({ date: toDate(t.createdAt), kind: 'صيانة', ref: t.ticketNumber || '', desc: [t.device, t.deviceModel].filter(Boolean).join(' '), amount: due, paid: n(t.totalPaid), remaining: ticketRemaining(t) }); });
   rows.sort((a, b) => (a.date || 0) - (b.date || 0));
   const totals = rows.reduce((s, r) => ({ amount: s.amount + r.amount, paid: s.paid + r.paid, remaining: s.remaining + r.remaining }), { amount: 0, paid: 0, remaining: 0 });
   return { rows, totals: { amount: round2(totals.amount), paid: round2(totals.paid), remaining: round2(totals.remaining) } };

@@ -3,6 +3,7 @@ import { normalizeArabic } from './ticketAssist';
 import { firstName } from './redact';
 import { statusLabel } from './ticketAssist';
 import { TICKET_TERMINAL_STATUSES } from '../constants/tickets';
+import { ticketDue, ticketRemaining } from '../utils/ticketTotals';
 
 const has = (t, words) => words.some((w) => t.includes(normalizeArabic(w)));
 
@@ -33,8 +34,8 @@ export function suggestReply(ticket, message, { trackUrl = '', company = '', exp
     if (status === 'waiting_customer_approval_cost') lines.push('محتاجين موافقة حضرتك على التكلفة عشان نبدأ الإصلاح.');
     if (expectedLabel && !['waiting_customer_approval_cost'].includes(status)) lines.push(`المدة المعتادة لحالات زي دي: ${expectedLabel}.`);
   }
-  const cost = Number(ticket.totalCost) || Number(ticket.estimatedCost) || 0;
-  const remaining = Number(ticket.remaining) || Math.max(0, cost - (Number(ticket.totalPaid) || 0));
+  const cost = ticketDue(ticket) || Number(ticket.estimatedCost) || 0;
+  const remaining = ticketDue(ticket) ? ticketRemaining(ticket) : Math.max(0, cost - (Number(ticket.totalPaid) || 0));
   if ((intents.includes('price') || status === 'waiting_customer_approval_cost' || ready) && cost) {
     lines.push(ready && remaining ? `المبلغ المتبقي: ${Math.round(remaining).toLocaleString()} ج.` : `تكلفة الإصلاح: ${Math.round(cost).toLocaleString()} ج.`);
   } else if (intents.includes('price')) lines.push('التكلفة بتتحدد بعد الفحص، وهنبلغ حضرتك بيها قبل أي إصلاح.');

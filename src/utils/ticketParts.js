@@ -11,6 +11,7 @@
 import { arrayUnion, collection, doc, getDocs, limit, query, runTransaction, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { TICKET_TERMINAL_STATUSES } from '../constants/tickets';
+import { ticketMoneyPatch } from './ticketTotals';
 
 const nowIso = () => new Date().toISOString();
 const money = (p) => (Number(p.price) || 0) * (Number(p.quantity) || 1);
@@ -63,13 +64,14 @@ export async function addPartToTicket(ticketId, part, { by = '', skipIfExists = 
     };
     const spareParts = [...(cur.spareParts || []), entry];
     const totalCost = (Number(cur.totalCost) || 0) + money(entry);
-    const remaining = totalCost - (Number(cur.totalPaid) || 0);
+    // 🧾 الإجمالي للعميل (قطع + فك وتركيب + ضريبة) والمتبقي بيتحسبوا من جديد
+    const moneyPatch = ticketMoneyPatch({ ...cur, spareParts, totalCost });
     const history = [...(cur.history || []), {
       action: `إضافة قطعة غيار: ${name} (${qty} x ${entry.price} ج)${deducted ? ` — اتخصمت من مخزن ${warehouseId}` : ' — من غير ربط بالمخزون'}`,
       timestamp: nowIso(), by,
     }];
-    tx.update(tRef, { spareParts, totalCost, remaining, history, updatedAt: serverTimestamp() });
-    return { added: true, deducted, ticket: { ...cur, spareParts, totalCost, remaining, history } };
+    tx.update(tRef, { spareParts, totalCost, ...moneyPatch, history, updatedAt: serverTimestamp() });
+    return { added: true, deducted, ticket: { ...cur, spareParts, totalCost, ...moneyPatch, history } };
   });
 }
 
@@ -80,7 +82,8 @@ export async function removePartFromTicket(ticketId, partId, { by = '' } = {}) {
     const tSnap = await tx.get(tRef);
     if (!tSnap.exists()) throw new Error('التذكرة مش موجودة');
     const cur = tSnap.data();
-    const part = (cur.spareParts || []).find((p) => p.id === partId);
+    const partIdx = (cur.spareParts || []).findIndex((p) => p.id === partId);
+    const part = partIdx === -1 ? null : cur.spareParts[partIdx];
     if (!part) return { removed: false, ticket: cur };
     let returned = false;
     if (part.stockDeducted && part.id && !String(part.id).startsWith('manual-')) {
@@ -91,12 +94,13 @@ export async function removePartFromTicket(ticketId, partId, { by = '' } = {}) {
         returned = true;
       }
     }
-    const spareParts = (cur.spareParts || []).filter((p) => p.id !== partId);
+    // 🛠️ كان بيشيل كل السطور اللي ليها نفس الـ id (نفس القطعة مضافة مرتين = الاتنين يتشالوا)
+    const spareParts = (cur.spareParts || []).filter((_, i) => i !== partIdx);
     const totalCost = Math.max(0, (Number(cur.totalCost) || 0) - money(part));
-    const remaining = totalCost - (Number(cur.totalPaid) || 0);
+    const moneyPatch = ticketMoneyPatch({ ...cur, spareParts, totalCost });
     const history = [...(cur.history || []), { action: `حذف قطعة غيار: ${part.name || ''}${returned ? ' — رجعت للمخزن' : ''}`, timestamp: nowIso(), by }];
-    tx.update(tRef, { spareParts, totalCost, remaining, history, updatedAt: serverTimestamp() });
-    return { removed: true, returned, ticket: { ...cur, spareParts, totalCost, remaining, history } };
+    tx.update(tRef, { spareParts, totalCost, ...moneyPatch, history, updatedAt: serverTimestamp() });
+    return { removed: true, returned, ticket: { ...cur, spareParts, totalCost, ...moneyPatch, history } };
   });
 }
 

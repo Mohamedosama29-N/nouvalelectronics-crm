@@ -3,6 +3,7 @@
 //  2) ملخص امبارح على الإيميل (لو settings.emailWebhookUrl و dailyReportRecipients متضبطين — زي الأول)
 import { commit, ensureSchema, readDoc } from './dbCore.js';
 import { dailyStats } from './reports.js';
+import { repairTicketPayments } from './repairs.js';
 import { connection } from './handler.js';
 import { cairoDay, cairoDayStartMs, copySnapshotOffsite, runBackup } from './backup.js';
 export { cairoDayStartMs };
@@ -33,6 +34,7 @@ export async function runDailyJobs(env = process.env) {
   try { out.backup = await runBackup(c); } catch (e) { out.backup = { error: String(e?.message || e) }; }
   try { if (out.backup?.day) out.offsite = await copySnapshotOffsite(c, out.backup.day, env); } catch (e) { out.offsite = { error: String(e?.message || e) }; }
   try { out.summary = await dailySummary(c); } catch (e) { out.summary = { error: String(e?.message || e) }; }
+  try { out.ticketPayments = await repairTicketPayments(c); } catch (e) { out.ticketPayments = { error: String(e?.message || e) }; }
   try { out.passwords = await upgradeStoredPasswords(c); } catch (e) { out.passwords = { error: String(e?.message || e) }; }
   return out;
 }

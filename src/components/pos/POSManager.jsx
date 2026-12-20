@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, writeBatch
+  onSnapshot, collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, writeBatch
 } from 'firebase/firestore';
 import { computeInvoiceTotals } from '../../utils/money';
+import { HELD_INVOICE_LABELS, holdInvoiceForParts, mustRequestParts } from '../../utils/partsRequest';
 import {
   Receipt,
   Search,
@@ -75,6 +76,16 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
   const [recentCustomers, setRecentCustomers] = useState([]);
   const [, setSearchHistory] = useState([]);
   const [cart, setCart] = useState([]);
+  // 📦 الفواتير المعلّقة على قطع الغيار (للموظف اللي مالوش مخزن)
+  const [heldId, setHeldId] = useState(null);
+  const [heldList, setHeldList] = useState([]);
+  useEffect(() => {
+    if (!appUser?.id || !mustRequestParts(appUser)) return undefined;
+    const unsub = onSnapshot(query(collection(db, 'heldInvoices'), where('createdById', '==', appUser.id), orderBy('createdAt', 'desc'), limit(30)), (snap) => {
+      setHeldList(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((h) => ['waiting_parts', 'ready', 'rejected'].includes(h.status)));
+    }, () => {});
+    return unsub;
+  }, [appUser]);
 
   // ✨ ميزة جديدة: تعبئة نقطة البيع تلقائيًا لما الفاتورة جاية من تذكرة صيانة
   useEffect(() => {
@@ -86,7 +97,10 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
       customerName: prefillFromTicket.customerName || '',
       phone: prefillFromTicket.customerPhone || '',
       ticketId: prefillFromTicket.ticketId || '',
-      ticketNumber: prefillFromTicket.ticketNumber || ''
+      ticketNumber: prefillFromTicket.ticketNumber || '',
+      // 🧾 الضريبة زي ما اتحددت جوه التذكرة (وبنفس نسبتها) عشان الفاتورة = «الإجمالي للعميل»
+      ...(prefillFromTicket.taxEnabled !== undefined ? { taxEnabled: !!prefillFromTicket.taxEnabled } : {}),
+      ...(prefillFromTicket.taxEnabled && prefillFromTicket.taxRate !== undefined && prefillFromTicket.taxRate !== null ? { taxRate: Number(prefillFromTicket.taxRate) } : {})
     }));
 
     // 🛠️ FIX: كل قطع الغيار كانت بتتحول لـ"خدمات" عامة بدون خصم من
@@ -162,6 +176,23 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
           cartItems.push(fallbackServiceItem);
         }
       }
+
+      // 🧾 فك وتركيب / رسوم التذكرة بتنزل في الفاتورة كخدمات (عليها ضريبة لو اتحدد كده في التذكرة)
+      (Array.isArray(prefillFromTicket.fees) ? prefillFromTicket.fees : []).forEach((f, i) => {
+        const amount = Number(f?.amount) || 0;
+        if (amount <= 0) return;
+        cartItems.push({
+          id: `ticket-fee-${prefillFromTicket.ticketId}-${i}`,
+          name: f.label || 'فك وتركيب',
+          price: amount,
+          quantity: 1,
+          serialNumber: '-',
+          isService: true,
+          taxable: !!(prefillFromTicket.taxEnabled && prefillFromTicket.taxOnFees),
+          fromTicket: true,
+          underWarranty: false
+        });
+      });
 
       if (cartItems.length > 0) {
         setCart(prev => [...prev, ...cartItems]);
@@ -278,10 +309,12 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
 
       // 🛠️ الصنف بنختاره من مخزن البائع بس (كان بياخد أول نتيجة من أي فرع، فممكن البيع
       // يخصم من مخزن فرع تاني وهو مسجّل على فرع البائع)
-      const myWarehouse = appUser?.assignedWarehouseId || 'main';
+      // 📦 الموظف اللي «مالوش مخزن»: الصنف بيتطلب من المخزن الرئيسي (مش بيتسحب مباشرة)
+      const requestOnly = mustRequestParts(appUser);
+      const myWarehouse = requestOnly ? 'main' : (appUser?.assignedWarehouseId || 'main');
       const ownDoc = snap.docs.find(d => d.data().warehouseId === myWarehouse);
       if (!snap.empty && !ownDoc) {
-        showError("❌ الصنف ده مش متوفر في مخزنك (موجود في مخزن تاني)");
+        showError(requestOnly ? "❌ الصنف ده مش متوفر في المخزن الرئيسي" : "❌ الصنف ده مش متوفر في مخزنك (موجود في مخزن تاني)");
         setGlobalLoading(false);
         return;
       }
@@ -297,10 +330,14 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
         const qtyRequested = sanitizeQty(sellQty);
         const availableQty = Number(item.quantity) || 0;
 
+        const showQty = !requestOnly || appUser?.permissions?.viewSourceStock === true;
         if (qtyRequested > availableQty) {
-          showError(`❌ الكمية المطلوبة (${qtyRequested}) أكبر من المتاح (${availableQty})`);
+          showError(showQty ? `❌ الكمية المطلوبة (${qtyRequested}) أكبر من المتاح (${availableQty})` : '❌ الكمية المطلوبة مش متاحة في المخزن الرئيسي');
           setGlobalLoading(false);
           return;
+        }
+        if (requestOnly && !cart.some(i => i.id === item.id)) {
+          showInfo('📦 مالكش مخزن: القطعة دي هتتطلب من المخزن الرئيسي، والفاتورة هتتعلّق لحد ما يوافق.');
         }
 
         const existingIndex = cart.findIndex(i => i.id === item.id);
@@ -309,7 +346,7 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
           // ✅ تحديث الكمية مع الحفاظ على حالة الضمان
           const newQty = cart[existingIndex].quantity + qtyRequested;
           if (newQty > availableQty) {
-            showError(`❌ تم تجاوز الحد المتاح في المخزن (${availableQty})`);
+            showError(showQty ? `❌ تم تجاوز الحد المتاح في المخزن (${availableQty})` : '❌ الكمية دي مش متاحة في المخزن الرئيسي');
             setGlobalLoading(false);
             return;
           }
@@ -451,11 +488,50 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
   // ==========================================================================
 // 💳 إتمام عملية البيع - باستخدام Batch (بديل)
 // ==========================================================================
+  // ▶️ تكملة فاتورة معلّقة: القطع اتصرفت بالفعل من المخزن الرئيسي (noStock) فمش هتتخصم تاني
+  const resumeHeld = async (h) => {
+    if (cart.length && !(await showConfirm('تكملة فاتورة معلّقة', 'السلة فيها أصناف — هتتشال ونحط الفاتورة المعلّقة مكانها. موافق؟'))) return;
+    setCart((h.cart || []).map((l) => ({ ...l })));
+    setInvoice((prev) => ({ ...prev, ...(h.invoice || {}) }));
+    setHeldId(h.id);
+    showInfo('الفاتورة المعلّقة اتحمّلت — راجعها ودوس إتمام البيع');
+  };
+  const cancelHeld = async (h) => {
+    const ok = await showConfirm('إلغاء الفاتورة المعلّقة', h.status === 'waiting_parts' ? 'الفاتورة هتتلغي، بس طلب القطع اللي اتبعت للمخزن الرئيسي محتاج يترفض من هناك. متابعة؟' : 'الفاتورة المعلّقة هتتلغي. متابعة؟');
+    if (!ok) return;
+    try { await updateDoc(doc(db, 'heldInvoices', h.id), { status: 'cancelled', cancelledAt: serverTimestamp() }); } catch (e) { showError(e.message); }
+  };
+
 const handleCheckout = async () => {
     if (!requirePerm(appUser, 'makeSale')) return;
   if (cart.length === 0 && !foundItem) return showError("السلة فارغة");
   if (!invoice.customerName) return showError("يرجى إدخال اسم العميل");
   if (calculations.finalTotal < 0) return showError("الإجمالي لا يمكن أن يكون سالباً");
+
+  // 📦 الموظف «مالوش مخزن»: لو في السلة قطع لسه ما اتصرفتش من المخزن الرئيسي → الفاتورة بتتعلّق
+  // وبيتعمل طلب تحويل بالقطع، ولما المخزن الرئيسي يوافق الفاتورة تبان «جاهزة للتكملة»
+  if (mustRequestParts(appUser)) {
+    const needParts = cart.filter((l) => !l.isService && !l.noStock);
+    if (needParts.length) {
+      const ok = await showConfirm(
+        'الفاتورة هتتعلّق على قطع الغيار',
+        `مالكش مخزن، فالقطع دي لازم تتطلب من المخزن الرئيسي الأول:\n${needParts.map((l) => `• ${l.name} × ${l.quantity}`).join('\n')}\n\nهنحفظ الفاتورة «معلّقة» ونبعت طلب التحويل. لما المخزن الرئيسي يوافق، هتلاقيها في «الفواتير المعلّقة» جاهزة للتكملة.`
+      );
+      if (!ok) return;
+      setGlobalLoading(true);
+      try {
+        const { requestIds } = await holdInvoiceForParts({ user: appUser, cart, invoice, warehouseId: appUser.assignedWarehouseId || '' });
+        showSuccess(`اتعلّقت الفاتورة واتبعت ${requestIds.length > 1 ? `${requestIds.length} طلبات` : 'طلب'} قطع غيار للمخزن الرئيسي`);
+        setCart([]);
+        setInvoice((prev) => ({ ...prev, customerName: '', phone: '', email: '', discount: 0, notes: '', ticketId: '', ticketNumber: '' }));
+        setHeldId(null);
+      } catch (e) {
+        showError('مقدرناش نعلّق الفاتورة: ' + (e?.message || e));
+      }
+      setGlobalLoading(false);
+      return;
+    }
+  }
 
   // 🆕 التحقق من صحة الدفعة الجزئية قبل إتمام البيع
   let totalPaidNow = calculations.finalTotal;
@@ -760,9 +836,15 @@ const handleCheckout = async () => {
       bankTransferDetails: '',
       cardLastFour: '',
       ticketId: '',
-      ticketNumber: ''
+      ticketNumber: '',
+      taxRate: undefined
     });
     
+    // 📦 الفاتورة المعلّقة اتكملت
+    if (heldId) {
+      try { await updateDoc(doc(db, 'heldInvoices', heldId), { status: 'completed', completedAt: serverTimestamp(), transactionId: transRef.id, invoiceNumber: invId }); } catch (e) { console.warn('held invoice complete', e); }
+      setHeldId(null);
+    }
     showSuccess("✅ تم البيع بنجاح");
     setPaymentModal(false);
   } catch(e) { 
@@ -1122,6 +1204,30 @@ const handleCheckout = async () => {
               </div>
             )}
           </div>
+
+          {/* 📦 الفواتير المعلّقة على قطع الغيار */}
+          {heldList.length > 0 && (
+            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-amber-200 dark:border-amber-800 p-4 space-y-2">
+              <h4 className="font-black text-sm">📦 فواتير معلّقة على قطع الغيار ({heldList.length})</h4>
+              {heldList.map((h) => {
+                const lab = HELD_INVOICE_LABELS[h.status] || { text: h.status, icon: '' };
+                return (
+                  <div key={h.id} className="flex flex-wrap items-center gap-2 text-xs border-t border-slate-100 dark:border-slate-700 pt-2">
+                    <span className="font-bold">{h.customerName || '—'}</span>
+                    <span className="text-slate-500">{(h.cart || []).map((l) => l.name).join('، ').slice(0, 60)}</span>
+                    <span className={`px-2 py-0.5 rounded-full font-bold ${h.status === 'ready' ? 'bg-emerald-100 text-emerald-700' : h.status === 'rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>{lab.icon} {lab.text}</span>
+                    {h.status === 'rejected' && h.rejectReason && <span className="text-rose-600">({h.rejectReason})</span>}
+                    {h.status === 'ready' && (
+                      <button type="button" onClick={() => resumeHeld(h)} className="mr-auto px-3 py-1 rounded-lg bg-teal-600 text-white font-bold">كمّل الفاتورة</button>
+                    )}
+                    {h.status !== 'ready' && (
+                      <button type="button" onClick={() => cancelHeld(h)} className="mr-auto px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold">إلغاء</button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* 🛒 اقتراحات "بيتشتروا مع بعض" (من تاريخ مبيعات المخزن) */}
           <PosSuggestions cart={cart} warehouseId={appUser?.assignedWarehouseId || 'main'} onAdd={(serial) => handleSearch(null, serial)} />

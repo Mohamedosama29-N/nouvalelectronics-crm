@@ -3,6 +3,7 @@ import { askJSON, askText, isAIFeatureOn, friendlyAIError } from './aiClient';
 import { buildIntentPrompt, enforceScope, INTENT_SCHEMA, parseFollowUp, parseQuestionLocally, sanitizeIntent } from './askIntent';
 import { redactText, firstName } from './redact';
 import { statusLabel } from './ticketAssist';
+import { ticketDue } from '../utils/ticketTotals';
 
 // السؤال ← intent. الترتيب: سؤال متابعة على اللي فات ← Gemini (لو متفعّل) ← المحلّل المحلي.
 export async function understandQuestion(question, { systemSettings, user, warehouses, previous = null }) {
@@ -81,7 +82,7 @@ export async function summarizeTicketAI(systemSettings, ticket) {
       fault: [ticket.mainFaultDescription, ticket.subFaultDescription].filter(Boolean).join(' - '),
       status: statusLabel(ticket.status),
       parts: (ticket.spareParts || []).map((p) => p.name),
-      cost: ticket.totalCost || 0, paid: ticket.totalPaid || 0,
+      cost: ticketDue(ticket), paid: Number(ticket.totalPaid) || 0,
       history: hist, comments,
     }),
     temperature: 0.2,

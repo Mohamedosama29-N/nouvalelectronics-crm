@@ -10,6 +10,7 @@ export const toDate = (ts) => {
 };
 
 import { txAmount, isSaleTx, isReturnTx as isReturnTxM } from './money';
+import { ticketDue } from './ticketTotals';
 
 // تعريف واحد مشترك (utils/money.js)
 export const amountOf = txAmount;
@@ -259,7 +260,7 @@ export function buildTicketStats(tickets, { now = new Date(), isOverdue = () => 
     if (t.status === 'waiting_customer_approval_cost') r.waitingApproval++;
     if (t.priority === 'high') r.highPriority++;
     if (isOverdue(t)) r.overdueSLA++;
-    r.totalCost += Number(t.totalCost) || 0;
+    r.totalCost += ticketDue(t); // الإجمالي للعميل (قطع + فك وتركيب + ضريبة)
   });
   r.byStatus = countBy(tickets, (t) => t.status || 'unknown', statusLabel);
   r.byPriority = countBy(tickets, (t) => t.priority || 'low', (p) => PRIORITY_LABELS[p] || p);
@@ -292,7 +293,7 @@ export function buildTransferStats(transfers, warehouseName = (id) => id, now = 
     rejected: by('rejected') + by('cancelled'),
     totalQty: transfers.filter((t) => t.status === 'received').reduce((s, t) => s + transferQty(t), 0),
     byStatus: countBy(transfers, (t) => t.status, (s) => TRANSFER_STATUS_LABELS[s] || s),
-    byDestination: countBy(transfers, (t) => t.toWarehouseId, warehouseName),
+    byDestination: countBy(transfers, (t) => (t.toWarehouseId === '__consume__' ? 'قطع لتذاكر/فواتير' : t.toWarehouseId), (k) => (k === 'قطع لتذاكر/فواتير' ? k : warehouseName(k))),
     bySource: countBy(transfers, (t) => t.fromWarehouseId, warehouseName),
     perDay: bucketByDay(transfers, (t) => t.createdAt, () => 1, 30, now)
   };

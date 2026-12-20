@@ -29,6 +29,8 @@ export const ALL_PERMISSIONS = [
   
   // مخزون
   { key: 'viewInventory', label: 'عرض المخزون', category: 'مخزون' },
+  // 🆕 قيد مش صلاحية: الموظف مالوش مخزن — أي قطعة غيار (تذكرة/فاتورة) لازم بطلب تحويل من المخزن الرئيسي
+  { key: 'requestPartsOnly', label: 'مالوش مخزن — قطع الغيار بطلب من المخزن الرئيسي بس', category: 'مخزون' },
   { key: 'addInventoryItem', label: 'إضافة صنف', category: 'مخزون' },
   { key: 'editInventoryItem', label: 'تعديل صنف', category: 'مخزون' },
   { key: 'deleteInventoryItem', label: 'حذف صنف', category: 'مخزون' },

@@ -7,6 +7,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { TICKET_STATUSES } from '../../constants/tickets';
+import { PartsHoldBadge } from './PartsHoldBadge';
 import { formatDate } from '../../utils/format';
 
 // 🛠️ تحسين أداء: TicketCard بيتعرض جوه list.map() لكل تذاكر الصفحة الحالية.
@@ -49,6 +50,7 @@ export const TicketCard = React.memo(function TicketCard({ ticket, onStatusChang
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="text-xs font-mono text-teal-600 dark:text-teal-400">#{ticket.ticketNumber}</span>
+            <PartsHoldBadge hold={ticket.partsHold} />
             <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${getPriorityColor(ticket.priority)}`}>
               {ticket.priority === 'high' ? 'عالية' : ticket.priority === 'medium' ? 'متوسطة' : 'منخفضة'}
             </span>

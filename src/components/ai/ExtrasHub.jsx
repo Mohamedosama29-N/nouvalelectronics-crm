@@ -35,7 +35,7 @@ function BranchesTab({ warehouseMap }) {
   const rows = st.data?.rows || [];
   const tot = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, maintenance: a.maintenance + (r.maintenance || 0), cost: a.cost + r.cost, expenses: a.expenses + r.expenses, net: a.net + r.net }), { revenue: 0, maintenance: 0, cost: 0, expenses: 0, net: 0 });
   const name = (id) => warehouseMap?.[id] || (id === 'main' ? 'المخزن الرئيسي' : id);
-  const maxRev = Math.max(1, ...rows.map((r) => r.revenue));
+  const maxRev = Math.max(1, ...rows.map((r) => r.revenue + (r.maintenance || 0)));
   return (
     <div className={`${card} space-y-3`}>
       <Range from={from} to={to} setFrom={setFrom} setTo={setTo} onRefresh={run} loading={st.loading} />
@@ -45,7 +45,7 @@ function BranchesTab({ warehouseMap }) {
           <tbody>
             {rows.sort((a, b) => b.revenue - a.revenue).map((r) => (
               <tr key={r.warehouseId} className="border-b border-slate-50 dark:border-slate-700/50">
-                <td className="p-2 font-bold">{name(r.warehouseId)}<div className="h-1.5 mt-1 rounded-full bg-teal-500" style={{ width: `${(r.revenue / maxRev) * 100}%` }} /></td>
+                <td className="p-2 font-bold">{name(r.warehouseId)}<div className="h-1.5 mt-1 rounded-full bg-teal-500" style={{ width: `${((r.revenue + (r.maintenance || 0)) / maxRev) * 100}%` }} /></td>
                 <td className="p-2">{r.invoices}</td><td className="p-2 font-bold">{money(r.revenue)}</td><td className="p-2">{money(r.maintenance || 0)}</td>
                 <td className="p-2">{money(r.cost)}{r.missingCost > 0 && <span className="text-amber-600" title="أصناف من غير سعر تكلفة"> ⚠️{r.missingCost}</span>}</td>
                 <td className="p-2">{money(r.gross)}</td><td className="p-2 text-rose-600">{money(r.expenses)}</td>

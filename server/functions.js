@@ -8,6 +8,7 @@ import { hashPassword, newTotpSecret, signSession, totpUri, verifyPassword, veri
 import { decodeValue, encodeValue } from '../src/firebase/turso/wire.js';
 import { listSnapshots, restoreSnapshot, runBackup, snapshotAsFile, snapshotCollections } from './backup.js';
 import { submitInvoiceToETA } from './eta.js';
+import { repairTicketPayments } from './repairs.js';
 import { branchReport, commissions, dailyStats, deadStock, itemMovementDocs, maintenanceRevenue, priceLog, warrantyLookup } from './reports.js';
 
 const MAX_ATTEMPTS = 5;
@@ -33,6 +34,14 @@ async function findEmployeeByEmail(c, email) {
   const list = await findDocs(c, 'employees', { email }, 2);
   if (list.length > 1) throw err('failed-precondition', 'فيه أكتر من حساب مسجل بنفس البريد الإلكتروني - تواصل مع مدير النظام لتصحيح المشكلة.');
   return list[0] || null;
+}
+
+// 🩹 قبل تقارير الفلوس: إصلاح دفعات التذاكر اللي اتخزنت كنص ملزوق (مرة كل 10 دقايق بالكتير)
+let lastHeal = 0;
+async function healPayments(c) {
+  if (Date.now() - lastHeal < 600000) return;
+  lastHeal = Date.now();
+  try { await repairTicketPayments(c); } catch (e) { console.error('[repairTicketPayments]', e); lastHeal = 0; }
 }
 
 const scopeWh = (emp) => (emp?.role === 'admin' || emp?.permissions?.viewAllWarehouses ? null : (emp?.assignedWarehouseId || 'main'));
@@ -201,12 +210,12 @@ const PRIVATE = {
 
   // 📊 تقارير السيرفر
   // 🛡️ موظف الفرع كان بيشوف أرقام كل الفروع من تقارير السيرفر — دلوقتي فرعه بس (إلا لو معاه «كل المخازن»)
-  async branchReport(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); const wh = scopeWh(emp); const rows = await branchReport(c, data); return { rows: wh ? rows.filter((r) => r.warehouseId === wh) : rows }; },
-  async maintenanceRevenue(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance', 'viewDashboard'); const wh = scopeWh(emp); return maintenanceRevenue(c, { ...data, warehouseId: wh || String(data?.warehouseId || '') }); },
+  async branchReport(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); await healPayments(c); const wh = scopeWh(emp); const rows = await branchReport(c, data); return { rows: wh ? rows.filter((r) => r.warehouseId === wh) : rows }; },
+  async maintenanceRevenue(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance', 'viewDashboard'); await healPayments(c); const wh = scopeWh(emp); return maintenanceRevenue(c, { ...data, warehouseId: wh || String(data?.warehouseId || '') }); },
   async deadStock(c, data, _e, emp) { needPerm(emp, 'viewInventory', 'viewReports'); const wh = scopeWh(emp); return { rows: await deadStock(c, { ...data, warehouseId: wh || data?.warehouseId || '' }) }; },
   async commissions(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewFinance'); const wh = scopeWh(emp); return { rows: await commissions(c, { ...data, warehouseId: wh || '' }) }; },
   async warrantyLookup(c, data) { return { rows: await warrantyLookup(c, data) }; },
-  async dailyStats(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewDashboard', 'viewFinance'); const wh = scopeWh(emp); return dailyStats(c, { ...data, warehouseId: wh || String(data?.warehouseId || '') }); },
+  async dailyStats(c, data, _e, emp) { needPerm(emp, 'viewReports', 'viewDashboard', 'viewFinance'); await healPayments(c); const wh = scopeWh(emp); return dailyStats(c, { ...data, warehouseId: wh || String(data?.warehouseId || '') }); },
   async itemMovement(c, data, _e, emp) {
     needPerm(emp, 'viewInventory', 'viewReports');
     const r = await itemMovementDocs(c, data || {});

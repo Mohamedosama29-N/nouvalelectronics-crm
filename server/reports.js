@@ -22,14 +22,14 @@ function maintenanceSql(isoA, isoB, a, b, wh = '') {
   const whSql = wh ? ` AND ${whCol} = ?` : '';
   return {
     sql: `SELECT wh, TOTAL(amount) AS maintenance, COUNT(*) AS payments FROM (
-            SELECT ${whCol} AS wh, COALESCE(CAST(json_extract(p.value, '$.amount') AS REAL), 0) AS amount
+            SELECT ${whCol} AS wh, CASE WHEN json_type(p.value, '$.amount') IN ('integer', 'real') AND ABS(json_extract(p.value, '$.amount')) < 1e9 THEN json_extract(p.value, '$.amount') ELSE 0 END AS amount
               FROM docs, json_each(docs.data, '$.paymentHistory') AS p
               WHERE docs.parent = 'tickets' AND COALESCE(${J('isDeleted')}, 0) = 0
                 AND json_extract(p.value, '$.date') >= ? AND json_extract(p.value, '$.date') < ?${whSql}
             UNION ALL
-            SELECT ${whCol} AS wh, ${num('totalPaid')} AS amount FROM docs
+            SELECT ${whCol} AS wh, ${J('totalPaid')} AS amount FROM docs
               WHERE parent = 'tickets' AND COALESCE(${J('isDeleted')}, 0) = 0 AND json_array_length(COALESCE(json_extract(data, '$.paymentHistory'), '[]')) = 0
-                AND ${num('totalPaid')} > 0 AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?${whSql}
+                AND json_type(data, '$.totalPaid') IN ('integer', 'real') AND ${J('totalPaid')} > 0 AND ${J('totalPaid')} < 1e9 AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?${whSql}
           ) GROUP BY wh`,
     args: wh ? [isoA, isoB, wh, a, b, wh] : [isoA, isoB, a, b],
   };
@@ -96,7 +96,7 @@ export async function commissions(c, { from, to, warehouseId = '' } = {}) {
   const isoA = new Date(r.ms[0]).toISOString(); const isoB = new Date(r.ms[1]).toISOString();
   const whSql = warehouseId ? `AND COALESCE(${J('assignedCenter')}, ${J('warehouseId')}, 'main') = ?` : '';
   const { rows } = await c.execute(`
-    SELECT ${J('assignedTechnician')} AS tech, COUNT(*) AS tickets, TOTAL(${num('totalCost')}) AS total, TOTAL(${num('totalPaid')}) AS paid
+    SELECT ${J('assignedTechnician')} AS tech, COUNT(*) AS tickets, TOTAL(CASE WHEN json_type(data, '$.grandTotal') IN ('integer', 'real') THEN json_extract(data, '$.grandTotal') ELSE ${num('totalCost')} END) AS total, TOTAL(${num('totalPaid')}) AS paid
     FROM docs WHERE parent = 'tickets' AND ${J('assignedTechnician')} IS NOT NULL AND ${J('assignedTechnician')} != ''
       AND ${J('status')} IN ('delivered_to_customer', 'closed', 'delivered_asc')
       AND ((${J('deliveredAt')} >= ? AND ${J('deliveredAt')} < ?) OR (${J('deliveredAt')} IS NULL AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?)) ${whSql}

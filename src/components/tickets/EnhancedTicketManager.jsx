@@ -49,6 +49,10 @@ import { getNextTicketNumber, getTicketSLAInfo } from '../../utils/ticketHelpers
 import { describeMatchResult } from '../../utils/productCodeMatch';
 import { resolveProductCode } from '../../utils/productCodeLookup';
 import { searchInventory } from '../../utils/inventorySearch';
+import { ticketDue, ticketRemaining } from '../../utils/ticketTotals';
+import { TicketCharges } from './TicketCharges';
+import { createPartsRequest, mustRequestParts } from '../../utils/partsRequest';
+import { PartsHoldBadge, PartsHoldBanner } from './PartsHoldBadge';
 import { TicketAIPanel } from '../ai/TicketAIPanel';
 import { TicketIntakeAssist } from '../ai/TicketIntakeAssist';
 import { TicketPhotoReader } from '../ai/TicketPhotoReader';
@@ -213,12 +217,16 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
   const [reminderNoteInput, setReminderNoteInput] = useState('');
   const isReminderDue = (t) => !!t.reminderAt && !t.reminderDone && !TICKET_TERMINAL_STATUSES.includes(t.status) && new Date(t.reminderAt) <= new Date();
   const dueReminders = useMemo(() => tickets.filter(isReminderDue), [tickets]);
+  // 📦 فلتر التذاكر حسب قطع الغيار المطلوبة من المخزن الرئيسي
+  const [partsHoldFilter, setPartsHoldFilter] = useState('');
+  const partsHoldCounts = useMemo(() => tickets.reduce((a, t) => { const st = t.partsHold?.status; if (st && !TICKET_TERMINAL_STATUSES.includes(t.status)) a[st] = (a[st] || 0) + 1; return a; }, {}), [tickets]);
   const displayedTickets = useMemo(() => {
     let list = tickets;
     if (showOverdueOnly) list = list.filter(t => getTicketSLAInfo(t, systemSettings?.ticketSLA)?.level === 'overdue');
     if (showDueRemindersOnly) list = list.filter(isReminderDue);
+    if (partsHoldFilter) list = list.filter(t => t.partsHold?.status === partsHoldFilter && !TICKET_TERMINAL_STATUSES.includes(t.status));
     return list;
-  }, [tickets, showOverdueOnly, showDueRemindersOnly, systemSettings?.ticketSLA]);
+  }, [tickets, showOverdueOnly, showDueRemindersOnly, partsHoldFilter, systemSettings?.ticketSLA]);
   // قائمة دايمًا بالتذاكر المتأخرة (مش متأثرة بفلتر العرض) - لاستخدامها في زرار إرسال التنبيه
   const overdueTickets = useMemo(() => {
     return tickets.filter(t => getTicketSLAInfo(t, systemSettings?.ticketSLA)?.level === 'overdue');
@@ -398,12 +406,12 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
           // أكواد أو اخترت كود غلط وغيّرته (القطعة الغلط تفضل على التذكرة). دلوقتي بنسأل الأول.
           const ok = await showConfirm(
             'ربط قطعة الغيار',
-            `كود العطل ${selected.code} مربوط بالقطعة:\n«${res.item.name}» — سيريال ${res.item.serialNumber || '-'} — ${res.item.price} ج\n\nتتضاف للتذكرة وتتخصم من المخزن؟`
+            `كود العطل ${selected.code} مربوط بالقطعة:\n«${res.item.name}» — سيريال ${res.item.serialNumber || '-'} — ${res.item.price} ج\n\n${mustRequestParts(appUser) ? 'مالكش مخزن: نبعت طلب بيها للمخزن الرئيسي (والتذكرة تتعلّق لحد الموافقة)؟' : 'تتضاف للتذكرة وتتخصم من المخزن؟'}`
           );
           if (!ok) return;
           // skipIfExists: بيقرأ التذكرة من القاعدة وقت الإضافة (مش من نسخة قديمة في الشاشة)
           // فمفيش تكرار لو الكود اتختار مرتين أو اتضغط بسرعة
-          const added = await handleAddSparePart(editingTicket.id, res.item, { skipIfExists: true });
+          const added = await handleAddSparePart(editingTicket.id, res.item, { skipIfExists: true, skipConfirm: true });
           if (added) showInfo(`تم ربط قطعة الغيار "${res.item.name}" تلقائيًا بكود العطل ده`);
         } else {
           showLinkCandidates(res, selected.productCode);
@@ -422,7 +430,9 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       // 🔗 القطعة بتتخصم من المخزن اللي اتاخدت منه، فالفرع يدوّر في مخزنه بس (المدير والمخزن الرئيسي يشوفوا الكل)
       const seeAllStock = appUser.role === 'admin' || appUser.role === 'main_warehouse_manager';
       // 🛠️ نفس بحث نقطة البيع: سيريال مطابق + أي جزء من الاسم/السيريال (utils/inventorySearch)
-      const { items } = await searchInventory(sparePartSearch, { warehouseId: seeAllStock ? '' : (appUser.assignedWarehouseId || 'main'), max: 30 });
+      // 📦 الموظف اللي مالوش مخزن بيدوّر في المخزن الرئيسي (اللي هيطلب منه)
+      const searchWh = mustRequestParts(appUser) ? 'main' : (seeAllStock ? '' : (appUser.assignedWarehouseId || 'main'));
+      const { items } = await searchInventory(sparePartSearch, { warehouseId: searchWh, max: 30 });
       setSparePartResults(items);
       if (!items.length) showInfo('مفيش قطعة بالاسم/الكود ده في المخزن' + (seeAllStock ? '' : ' بتاعك'));
     } catch {
@@ -516,13 +526,14 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       // 🛠️ موظف الفرع كان بيتربطله قطعة من المخزن الرئيسي (وتتخصم منه) لو مخزنه مفيهوش —
       // دلوقتي نفس قاعدة البحث اليدوي: الفرع من مخزنه بس، والأدمن/المخزن الرئيسي من أي مخزن
       const seeAllStock = appUser?.role === 'admin' || appUser?.role === 'main_warehouse_manager';
-      const res = await resolveProductCode(productCode, appUser?.assignedWarehouseId || 'main', { ownOnly: !seeAllStock, linkedSerial });
+      const requestOnly = mustRequestParts(appUser);
+      const res = await resolveProductCode(productCode, requestOnly ? 'main' : (appUser?.assignedWarehouseId || 'main'), { ownOnly: !seeAllStock, linkedSerial });
       if (!res.item) return res;
       const d = res.item;
       // 🛠️ "unique" = الكود جزء من اسم صنف واحد بس — ده تخمين، فمبقاش بيتربط لوحده:
       // بيظهر للموظف كاقتراح يختاره بضغطة لو هو الصح
       if (res.status === 'unique') return { ...res, item: null, candidates: [d] };
-      return { ...res, item: { id: d.id, serialNumber: d.serialNumber, name: d.name, price: Number(d.price) || 0, quantity: 1 } };
+      return { ...res, item: { id: d.id, serialNumber: d.serialNumber, name: d.name, price: Number(d.price) || 0, quantity: 1, warehouseId: d.warehouseId || 'main' } };
     } catch (error) {
       console.error('Failed to auto-link product code:', error);
       return { status: 'none', item: null, candidates: [] };
@@ -581,12 +592,14 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       showError('القطعة دي مضافة بالفعل');
       return;
     }
+    if (mustRequestParts(appUser) && !newTicketSpareParts.length) showInfo('📦 مالكش مخزن: القطع دي هتتطلب من المخزن الرئيسي لما تحفظ التذكرة، والتذكرة هتبان متوقفة على القطع لحد الموافقة.');
     setNewTicketSpareParts(prev => [...prev, {
       id: item.id,
       serialNumber: item.serialNumber,
       name: item.name,
       quantity: 1,
       price: Number(item.price) || 0,
+      ...(item.warehouseId ? { warehouseId: item.warehouseId } : {}),
     }]);
     setSparePartResults([]);
     setSparePartSearch('');
@@ -1195,6 +1208,10 @@ const loadTickets = useCallback(async (targetPage = 1) => {
 
       const generatedTicketNumber = await getNextTicketNumber();
 
+      // 📦 الموظف «مالوش مخزن»: قطع المخزون مش بتتسحب — بتتطلب من المخزن الرئيسي بعد ما التذكرة تتحفظ
+      const requestOnly = mustRequestParts(appUser);
+      const requestedParts = requestOnly ? newTicketSpareParts.filter((p) => p.id && !String(p.id).startsWith('manual-')) : [];
+      const directParts = requestOnly ? newTicketSpareParts.filter((p) => !requestedParts.includes(p)) : newTicketSpareParts;
       const ticketData = {
         ...newTicket,
         // 🛠️ الرقم الموحّد (نفس اللي في سجل العميل) عشان التذكرة تظهر في ملفه وفي بحث الكول سنتر
@@ -1215,11 +1232,11 @@ const loadTickets = useCallback(async (targetPage = 1) => {
         assignedCenter: appUser?.assignedWarehouseId || "main",
         // 🛠️ FIX: كانت مثبتة على مصفوفة فاضية دايمًا - يعني مستحيل تحدد
         // قطع غيار وانت بتنشئ التذكرة، لازم تستنى لحد ما تتحفظ وتفتحها تاني.
-        spareParts: newTicketSpareParts.map((part) => { const clean = { ...part }; delete clean.autoLinkedFrom; delete clean.autoLinkedExtra; return clean; }),
-        totalCost: newTicketSpareParts.reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.quantity) || 1), 0),
+        spareParts: directParts.map((part) => { const clean = { ...part }; delete clean.autoLinkedFrom; delete clean.autoLinkedExtra; return clean; }),
+        totalCost: directParts.reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.quantity) || 1), 0),
         totalPaid: 0,
         // 🛠️ كانت 0 دايمًا حتى لو التذكرة عليها قطع غيار، فالمتبقي على العميل يبان صفر
-        remaining: newTicketSpareParts.reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.quantity) || 1), 0),
+        remaining: directParts.reduce((sum, p) => sum + (Number(p.price) || 0) * (Number(p.quantity) || 1), 0),
         comments: [],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1244,6 +1261,14 @@ const loadTickets = useCallback(async (targetPage = 1) => {
       ticketData.trackToken = makeTrackToken();
       const docRef = await addDoc(collection(db, 'tickets'), ticketData);
       refreshTrackingIfAny(ticketData, trackingOpts(ticketData));
+      // 📦 طلب القطع من المخزن الرئيسي (التذكرة بتتعلّم «متوقفة على قطع الغيار»)
+      if (requestedParts.length) {
+        try {
+          await createPartsRequest({ user: appUser, purpose: 'ticket', ticketId: docRef.id, ticketNumber: generatedTicketNumber, parts: requestedParts.map((p) => ({ inventoryId: p.id, serialNumber: p.serialNumber, itemName: p.name, price: p.price, requestedQty: p.quantity, fromWarehouseId: p.warehouseId || 'main' })) });
+          ticketData.partsHold = { status: 'waiting' };
+          showInfo(`📦 مالكش مخزن: اتبعت طلب بـ${requestedParts.length} قطعة للمخزن الرئيسي، والتذكرة متوقفة على القطع لحد ما يوافق.`);
+        } catch (e) { showError('التذكرة اتحفظت بس طلب القطع فشل: ' + e.message); }
+      }
       // 🔗 قطع الغيار اللي اتختارت من المخزون مع التذكرة بتتخصم دلوقتي
       if ((ticketData.spareParts || []).some((p) => p.id)) {
         try {
@@ -1341,6 +1366,13 @@ const loadTickets = useCallback(async (targetPage = 1) => {
         showError('التذكرة دي مقفولة، ومش مسموح لك تغيّر حالتها.');
         setGlobalLoading(false);
         return;
+      }
+      // 📦 التذكرة متوقفة على قطع غيار من المخزن الرئيسي → تنبيه قبل ما تتحرك لقدام
+      if (current.partsHold?.status === 'waiting') {
+        setGlobalLoading(false);
+        const go = await showConfirm('التذكرة متوقفة على قطع الغيار', 'لسه مستنيين المخزن الرئيسي يوافق على طلب القطع. تغيّر الحالة برضه؟');
+        if (!go) return;
+        setGlobalLoading(true);
       }
       
       const statusHistory = [...(current.statusHistory || []), {
@@ -1468,7 +1500,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   // ========== إضافة قطعة غيار ==========
   // 🔗 القطعة المربوطة بالمخزون بتتخصم من المخزن فورًا (utils/ticketParts)، وبترجع لو اتشالت
   const syncTicketViews = (ticketId, t) => {
-    const patch = { spareParts: t.spareParts, totalCost: t.totalCost, remaining: t.remaining, history: t.history };
+    const patch = { spareParts: t.spareParts, totalCost: t.totalCost, remaining: t.remaining, history: t.history, ...(t.grandTotal !== undefined ? { grandTotal: t.grandTotal, taxAmount: t.taxAmount, feesTotal: t.feesTotal } : {}) };
     if (fullTicketView?.id === ticketId) setFullTicketView({ ...fullTicketView, ...patch });
     setSelectedTicket(prev => prev?.id === ticketId ? { ...prev, ...patch } : prev);
     setEditingTicket(prev => prev?.id === ticketId ? { ...prev, ...patch } : prev);
@@ -1476,6 +1508,24 @@ const loadTickets = useCallback(async (targetPage = 1) => {
 
   const handleAddSparePart = async (ticketId, part, opts = {}) => {
     if (!requirePerm(appUser, 'addSpareParts')) return false;
+    // 📦 الموظف «مالوش مخزن»: القطعة بتتطلب من المخزن الرئيسي والتذكرة تتعلّق لحد الموافقة
+    if (mustRequestParts(appUser) && part?.id && !String(part.id).startsWith('manual-')) {
+      const t = tickets.find((x) => x.id === ticketId) || (fullTicketView?.id === ticketId ? fullTicketView : null) || editingTicket;
+      const ok = opts.skipConfirm || await showConfirm('طلب قطعة غيار',
+        `مالكش مخزن، فـ«${part.name}» هتتطلب من المخزن الرئيسي.\nالتذكرة هتبان «متوقفة على قطع الغيار» لحد ما المخزن يوافق، وبعدها القطعة تتضاف عليها لوحدها.\n\nأبعت الطلب؟`);
+      if (!ok) return false;
+      setGlobalLoading(true);
+      try {
+        await createPartsRequest({ user: appUser, purpose: 'ticket', ticketId, ticketNumber: t?.ticketNumber || '', parts: [{ inventoryId: part.id, serialNumber: part.serialNumber, itemName: part.name, price: part.price, requestedQty: part.quantity || 1, fromWarehouseId: part.warehouseId || 'main' }] });
+        const hold = { status: 'waiting' };
+        if (fullTicketView?.id === ticketId) setFullTicketView((prev) => (prev ? { ...prev, partsHold: { ...(prev.partsHold || {}), ...hold } } : prev));
+        showSuccess('اتبعت طلب القطعة للمخزن الرئيسي — التذكرة متوقفة على القطع');
+      } catch (e) {
+        showError('فشل طلب القطعة: ' + e.message);
+      }
+      setGlobalLoading(false);
+      return false;
+    }
     setGlobalLoading(true);
     let added = false;
     try {
@@ -1521,7 +1571,8 @@ const loadTickets = useCallback(async (targetPage = 1) => {
         const snap = await tx.get(ticketRef);
         if (!snap.exists()) throw new Error('التذكرة مش موجودة');
         const current = snap.data();
-        const cost = Number(current.totalCost) || 0;
+        // 🧾 المطلوب = الإجمالي للعميل (قطع + فك وتركيب + ضريبة)، مش قطع الغيار بس
+        const cost = ticketDue(current);
         const totalPaid = Math.round(((Number(current.totalPaid) || 0) + amt) * 100) / 100;
         if (cost > 0 && totalPaid - cost > 0.01) {
           const e = new Error(`المبلغ أكبر من المتبقي (${Math.max(0, cost - (Number(current.totalPaid) || 0)).toLocaleString()} ج)`);
@@ -1626,7 +1677,8 @@ const loadTickets = useCallback(async (targetPage = 1) => {
         // مرتبطة بصنف حقيقي في المخزون، الوصلة كانت بتتقطع قبل ما توصل
         // نقطة البيع، فمستحيل كان يتحدد إنها فعلاً من المخزون ولا مضافة يدويًا.
         items: ticket.spareParts?.map(p => ({ id: p.id, serialNumber: p.serialNumber, name: p.name, price: p.price, quantity: p.quantity, stockDeducted: !!p.stockDeducted, ...(p.warrantyMonths !== undefined ? { warrantyMonths: p.warrantyMonths } : {}), ...(p.cost !== undefined ? { cost: p.cost } : {}) })) || [],
-        totalCost: ticket.totalCost || 0
+        totalCost: ticket.totalCost || 0,
+        grandTotal: ticketDue(ticket)
       });
     } else {
       showInfo("سيتم إضافة وظيفة إنشاء الفاتورة قريباً");
@@ -3246,6 +3298,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
                   <div className="flex items-center gap-3 mb-2">
                     <span className="text-white/80 text-sm font-mono">#{fullTicketView.ticketNumber}</span>
                     <StatusSelectComp value={fullTicketView.status} onChange={handleUpdateStatus} ticketId={fullTicketView.id} />
+                    <PartsHoldBadge hold={fullTicketView.partsHold} />
                     <span className={`px-3 py-1 rounded-full text-xs font-bold ${
                       fullTicketView.priority === 'high' ? 'bg-rose-500 text-white' : 
                       fullTicketView.priority === 'medium' ? 'bg-amber-500 text-white' : 'bg-emerald-500 text-white'
@@ -3425,6 +3478,9 @@ const loadTickets = useCallback(async (targetPage = 1) => {
     </div>
   )}
 
+  {/* 📦 قطع غيار مطلوبة من المخزن الرئيسي */}
+  <PartsHoldBanner hold={fullTicketView.partsHold} />
+
   {/* المسؤولون */}
   <div className="grid grid-cols-3 gap-3">
     <div className="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl">
@@ -3444,22 +3500,30 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   {/* المبالغ */}
   <div className="grid grid-cols-4 gap-3 text-center">
     <div className="bg-teal-50 dark:bg-teal-900/30 p-3 rounded-xl">
-      <label className="text-xs block mb-1">التكلفة</label>
-      <p className="font-black text-lg">{(fullTicketView.totalCost || fullTicketView.estimatedCost || 0).toLocaleString()} ج</p>
+      <label className="text-xs block mb-1">الإجمالي للعميل</label>
+      <p className="font-black text-lg">{(ticketDue(fullTicketView) || Number(fullTicketView.estimatedCost) || 0).toLocaleString()} ج</p>
     </div>
     <div className="bg-emerald-50 dark:bg-emerald-900/30 p-3 rounded-xl">
       <label className="text-xs block mb-1">المدفوع</label>
-      <p className="font-black text-lg">{(fullTicketView.totalPaid || 0).toLocaleString()} ج</p>
+      <p className="font-black text-lg">{(Number(fullTicketView.totalPaid) || 0).toLocaleString()} ج</p>
     </div>
     <div className="bg-amber-50 dark:bg-amber-900/30 p-3 rounded-xl">
       <label className="text-xs block mb-1">المتبقي</label>
-      <p className="font-black text-lg">{((fullTicketView.totalCost || 0) - (fullTicketView.totalPaid || 0)).toLocaleString()} ج</p>
+      <p className="font-black text-lg">{ticketRemaining(fullTicketView).toLocaleString()} ج</p>
     </div>
     <div className="bg-purple-50 dark:bg-purple-900/30 p-3 rounded-xl">
       <label className="text-xs block mb-1">قطع الغيار</label>
       <p className="font-black text-lg">{(fullTicketView.spareParts || []).length}</p>
     </div>
   </div>
+
+  {/* 🧾 حساب العميل: فك وتركيب + ضريبة = الإجمالي */}
+  <TicketCharges
+    ticket={fullTicketView}
+    systemSettings={systemSettings || {}}
+    appUser={appUser}
+    onSaved={(patch) => setFullTicketView((prev) => (prev ? { ...prev, ...patch } : prev))}
+  />
 
   {/* قطع غيار */}
   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -3957,6 +4021,12 @@ const loadTickets = useCallback(async (targetPage = 1) => {
           >
             ⏰ {showOverdueOnly ? 'إلغاء فلتر المتأخرة' : 'المتأخرة فقط'}
           </button>
+          {[['waiting', '⏳ متوقفة على القطع', 'bg-amber-600', 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'], ['ready', '✅ القطع وصلت', 'bg-emerald-600', 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'], ['rejected', '❌ القطع اترفضت', 'bg-rose-600', 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300']].map(([st, label, on, off]) => partsHoldCounts[st] ? (
+            <button key={st} type="button" onClick={() => setPartsHoldFilter(prev => prev === st ? '' : st)}
+              className={`px-3 py-1 rounded-lg text-xs font-bold ${partsHoldFilter === st ? `${on} text-white` : off}`}>
+              {label} ({partsHoldCounts[st]})
+            </button>
+          ) : null)}
           {dueReminders.length > 0 && (
             <button
               onClick={() => setShowDueRemindersOnly(prev => !prev)}
@@ -4117,7 +4187,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
                   <td className="p-3" onClick={e => e.stopPropagation()}>
                     <input type="checkbox" className="w-4 h-4 accent-teal-600" checked={selectedItems.has(t.id)} onChange={() => toggleSelectItem(t.id)} />
                   </td>
-                  <td className="p-3 font-mono font-bold text-teal-600 dark:text-teal-400">{t.ticketNumber || t.id.slice(0,8)}</td>
+                  <td className="p-3 font-mono font-bold text-teal-600 dark:text-teal-400">{t.ticketNumber || t.id.slice(0,8)}{t.partsHold?.status && <div className="mt-1"><PartsHoldBadge hold={t.partsHold} /></div>}</td>
                   <td className="p-3 font-bold">{t.customerName}</td>
                   <td className="p-3 font-mono" dir="ltr">{t.customerPhone}</td>
                   <td className="p-3">{t.deviceModel || t.device || '-'}</td>
