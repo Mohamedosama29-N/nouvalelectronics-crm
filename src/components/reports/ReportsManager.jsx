@@ -29,7 +29,7 @@ import { QualityCenter } from '../ai/QualityCenter';
 import { useIntent } from '../../hooks/useIntent';
 import { MonthlyComparison } from './MonthlyComparison';
 
-export function ReportsManager({ appUser, systemSettings }) {
+export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
   const [reportsTab, setReportsTab] = useState('live');
   // 🔀 فتح تبويب معيّن من البحث السريع / المساعد
   useIntent('reports-tab', ({ tab }) => setReportsTab(tab || 'live'));
@@ -579,7 +579,7 @@ export function ReportsManager({ appUser, systemSettings }) {
                     </td>
                     <td className="p-4 text-center font-black text-emerald-600 dark:text-emerald-400">{txAmount(t).toLocaleString()} ج</td>
                     <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{formatDate(t.timestamp)}</td>
-                    <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{t.warehouseId || '-'}</td>
+                    <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{warehouseMap[t.warehouseId || 'main'] || t.warehouseId || '-'}</td>
                     <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{t.operator}</td>
                   </tr>
                 ))

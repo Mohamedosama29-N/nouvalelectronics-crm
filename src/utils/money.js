@@ -91,5 +91,7 @@ export function computeInvoiceTotals(cart = [], invoice = {}, settings = {}) {
   const fee = (settings.installationFees || []).find((f) => f.id === invoice.installationFeeId);
   const installAmount = num(fee?.value);
   const finalTotal = Math.round(taxableAmount + taxAmount + installAmount + servicesAmount);
-  return { subtotal, discountAmount, taxAmount, installAmount, servicesAmount, finalTotal };
+  // 🛠️ كسور الحساب العشري (210.00000000000003) كانت بتتخزن في الفاتورة وتطلع في التقارير/الطباعة
+  const r2 = (x) => Math.round(x * 100) / 100;
+  return { subtotal: r2(subtotal), discountAmount: r2(discountAmount), taxAmount: r2(taxAmount), installAmount, servicesAmount: r2(servicesAmount), finalTotal };
 }

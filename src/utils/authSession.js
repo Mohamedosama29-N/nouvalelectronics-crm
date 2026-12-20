@@ -19,6 +19,9 @@ export const isRealSession = () => !!auth.currentUser && !auth.currentUser.isAno
 // بيستنى Firebase يرجّع الجلسة المحفوظة قبل أي حاجة. 🛠️ مهم: signInAnonymously
 // لو اتنادت وفي مستخدم حقيقي مسجّل بتبدّله بمستخدم مجهول، فلازم نتأكد الأول.
 export async function initFirebaseAuth() {
+  // 🛠️ على Turso الدخول كله من السيرفر بتاعنا — مفيش داعي لتسجيل دخول مجهول في Firebase
+  // (كان بيعمل طلب شبكة لجوجل مع كل فتح للتطبيق، ولو جوجل مش متاح بيطلع خطأ في الكونسول)
+  if (DB_IS_TURSO) return;
   await auth.authStateReady();
   if (!auth.currentUser && !REQUIRE_REAL_AUTH) {
     await signInAnonymously(auth);

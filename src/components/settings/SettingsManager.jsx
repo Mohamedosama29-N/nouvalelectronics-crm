@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  doc, setDoc
+  collection, doc, getDocs, setDoc
 } from 'firebase/firestore';
 import { requirePerm } from '../../utils/permissions';
 import {
@@ -40,7 +40,28 @@ import { getAllDocs } from '../../utils/backup';
 import { offlineDB } from '../../utils/offlineDb';
 
 export function SettingsManager({ systemSettings, setSettings, notify, setGlobalLoading, appUser }) {
-  const [activeTab, setActiveTab] = useState('general');
+  // 🛠️ التبويبات كانت بتظهر لكل الناس والمحتوى بس اللي متخبّي — فموظف معاه صلاحية «المنتجات» مثلاً
+  // كان بيفتح على «عام» فاضية، وبيشوف تبويب «API Keys» و«النسخ الاحتياطي» وأزرار استيراد/تصدير
+  // الإعدادات من غير صلاحية. دلوقتي كل تبويب بصلاحيته، وأول تبويب مسموح هو اللي بيفتح.
+  const isAdmin = appUser?.role === 'admin';
+  const P = appUser?.permissions || {};
+  const tabAllowed = {
+    general: isAdmin || !!P.editSystemSettings,
+    invoice: isAdmin || !!P.editInvoiceTemplate,
+    categories: isAdmin || !!P.manageFeesAndCategories,
+    fees: isAdmin || !!P.manageFeesAndCategories,
+    technicians: isAdmin || !!P.manageTechniciansList,
+    backup: isAdmin,
+    api: isAdmin,
+    branches: isAdmin || !!P.manageBranchesList,
+    maintenance_centers: isAdmin || !!P.manageMaintenanceCenters,
+    products: isAdmin || !!P.manageProductModels,
+    import_data: isAdmin,
+    audit_log: isAdmin || !!P.viewAuditLog,
+    duplicate_customers: isAdmin,
+  };
+  const [pickedTab, setActiveTab] = useState('general');
+  const activeTab = tabAllowed[pickedTab] ? pickedTab : (Object.keys(tabAllowed).find((k) => tabAllowed[k]) || 'general');
   const [settings, setLocalSettings] = useState(systemSettings);
   const [logoPreview, setLogoPreview] = useState(systemSettings.invoiceLogo || '');
   const [backupList, setBackupList] = useState([]);
@@ -69,6 +90,15 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
       setBackupList(backups.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)));
     };
     loadBackups();
+  }, []);
+
+  // 📦 قايمة المخازن لاختيار «مخزن طلبات قطع الغيار»
+  const [whList, setWhList] = useState([{ id: 'main', name: 'المخزن الرئيسي' }]);
+  useEffect(() => {
+    getDocs(collection(db, 'warehouses')).then((snap) => {
+      const extra = snap.docs.filter((d) => d.id !== 'main' && !d.data().isDeleted).map((d) => ({ id: d.id, name: d.data().name || d.id }));
+      setWhList([{ id: 'main', name: 'المخزن الرئيسي' }, ...extra]);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -290,7 +320,7 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
             <Settings size={28} className="opacity-90" />
             <h2 className="text-2xl font-black">الإعدادات المركزية</h2>
           </div>
-          <div className="flex gap-2">
+          {isAdmin && <div className="flex gap-2">
             <button
               onClick={handleExportSettings}
               className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition-colors"
@@ -316,7 +346,7 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
             >
               <Database size={16} /> نسخ احتياطي
             </button>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -336,7 +366,7 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
           { id: 'audit_log', label: 'سجل التدقيق', icon: History },
           { id: 'duplicate_customers', label: 'دمج العملاء المكررين', icon: UsersRound }
           // تم حذف { id: 'faults', label: 'أكواد الأعطال', icon: AlertCircle }
-        ].map(tab => (
+        ].filter(tab => tabAllowed[tab.id]).map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
@@ -492,9 +522,20 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
                 <input 
                   type="number"
                   className="w-full border-2 border-slate-100 dark:border-slate-700 p-3 rounded-xl font-bold outline-none focus:border-teal-500 transition-all bg-slate-50 dark:bg-slate-900 focus:bg-white dark:focus:bg-slate-800" 
-                  value={settings.taxRate || 14}
+                  value={settings.taxRate ?? 14}
                   onChange={e => setLocalSettings({...settings, taxRate: Number(e.target.value)})}
                 />
+              </div>
+              <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                <label className="block text-xs font-bold text-teal-600 dark:text-teal-400 mb-2">📦 مخزن طلبات قطع الغيار (للموظفين اللي «مالهمش مخزن»)</label>
+                <select
+                  className="w-full border-2 border-slate-100 dark:border-slate-700 p-3 rounded-xl font-bold outline-none focus:border-teal-500 bg-slate-50 dark:bg-slate-900"
+                  value={settings.partsRequestWarehouseId || 'main'}
+                  onChange={e => setLocalSettings({...settings, partsRequestWarehouseId: e.target.value})}
+                >
+                  {whList.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+                <p className="text-[11px] text-slate-500 mt-2">الطلبات بتروح للمخزن ده، ومسؤوله (أو الأدمن) هو اللي يوافق أو يرفض.</p>
               </div>
               <div className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
                 <label className="block text-xs font-bold text-teal-600 dark:text-teal-400 mb-2">شعار الفاتورة</label>
@@ -964,7 +1005,7 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
           </div>
         )}
 
-        {activeTab === 'backup' && (
+        {activeTab === 'backup' && isAdmin && (
           <div className="space-y-6">
             <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
               <h4 className="font-bold text-teal-600 dark:text-teal-400 mb-4">النسخ الاحتياطي</h4>
@@ -996,7 +1037,7 @@ export function SettingsManager({ systemSettings, setSettings, notify, setGlobal
           </div>
         )}
 
-        {activeTab === 'api' && (
+        {activeTab === 'api' && isAdmin && (
           <div className="space-y-6">
             <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
               <div className="flex justify-between items-center mb-4">

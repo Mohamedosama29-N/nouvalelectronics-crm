@@ -25,13 +25,14 @@ import { AdvancedCharts } from '../common/AdvancedCharts';
 import { TicketCard } from '../tickets/TicketCard';
 import { TICKET_STATUSES } from '../../constants/tickets';
 import { db } from '../../firebase/config';
+import { getInventoryBySerial } from '../../utils/inventorySearch';
 import { recordAudit } from '../../utils/audit';
 import { tagManager } from '../../utils/TagManager';
 import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alerts';
 import { isValidSaleQty, readNextInvoiceNumber } from '../../utils/invoiceNumber';
 import { sendWhatsApp } from '../../utils/communications';
 import { formatDate } from '../../utils/format';
-import { normalizeSerial, phoneVariants } from '../../utils/search';
+import { phoneVariants } from '../../utils/search';
 
 export function CustomerProfileView({ customer, onClose, systemSettings, setGlobalLoading, appUser, onCheckoutSuccess, technicians = [], maintenanceCenters = [], callCenters = [] }) {
   const [activeTab, setActiveTab] = useState('info'); 
@@ -267,17 +268,8 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
   setGlobalLoading(true);
 
   try {
-
-    const searchTerm = normalizeSerial(search);
-
-    const q = query(
-      collection(db, 'inventory'),
-      where('serialNumber', '==', searchTerm),
-      where('isDeleted', '==', false),
-      where('quantity', '>', 0)
-    );
-
-    const snap = await getDocs(q);
+    // 🛠️ بكل صيغ السيريال (كان بيفوّت السيريالات اللي فيها حروف كبيرة أو متخزنة كرقم)
+    const snap = await getInventoryBySerial(search, [['isDeleted', '==', false], ['quantity', '>', 0]]);
 
     if (!snap.empty) {
 

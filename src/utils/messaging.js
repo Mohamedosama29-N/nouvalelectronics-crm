@@ -1,8 +1,7 @@
 import {
   doc, serverTimestamp, setDoc
 } from 'firebase/firestore';
-import { getToken, onMessage } from 'firebase/messaging';
-import { db, messaging } from '../firebase/config';
+import { db, getMessagingLazy } from '../firebase/config';
 import { getUserAgent } from './network';
 
 // 🛠️ FIX: كانت التوكنز بتتخزن تحت auth.currentUser.uid، وهو الـ UID بتاع
@@ -13,9 +12,12 @@ import { getUserAgent } from './network';
 export const requestNotificationPermission = async (employeeId) => {
   if (!employeeId) return null;
   try {
-    if (!('Notification' in window) || !messaging) return null;
+    if (!('Notification' in window)) return null;
+    const messaging = await getMessagingLazy();
+    if (!messaging) return null;
     const permission = await Notification.requestPermission();
     if (permission === 'granted') {
+      const { getToken } = await import('firebase/messaging');
       const token = await getToken(messaging, {
         vapidKey: import.meta.env.VITE_VAPID_KEY || ''
       });
@@ -36,11 +38,13 @@ export const requestNotificationPermission = async (employeeId) => {
 
 export const onMessageListener = () => 
   new Promise((resolve) => {
-    if (messaging) {
+    getMessagingLazy().then(async (messaging) => {
+      if (!messaging) return;
+      const { onMessage } = await import('firebase/messaging');
       onMessage(messaging, (payload) => {
         resolve(payload);
       });
-    }
+    }).catch(() => {});
   });
 
 // ==========================================================================

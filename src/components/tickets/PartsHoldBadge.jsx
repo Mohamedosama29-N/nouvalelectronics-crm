@@ -1,6 +1,7 @@
 // 📦 حالة قطع الغيار المطلوبة للتذكرة (للموظف اللي مالوش مخزن)
 import React from 'react';
 import { PARTS_HOLD_LABELS } from '../../utils/partsRequest';
+import { getPartsSourceName } from '../../utils/branch';
 
 export function PartsHoldBadge({ hold, className = '' }) {
   const lab = hold?.status ? PARTS_HOLD_LABELS[hold.status] : null;
@@ -17,10 +18,12 @@ export function PartsHoldBanner({ hold }) {
   const lab = hold?.status ? PARTS_HOLD_LABELS[hold.status] : null;
   if (!lab) return null;
   const msg = hold.status === 'waiting'
-    ? 'التذكرة مستنية قطع غيار من المخزن الرئيسي. أول ما يوافق، القطع هتتضاف عليها لوحدها والتذكرة تبان «جاهزة للمتابعة».'
+    ? `التذكرة مستنية قطع غيار من ${getPartsSourceName()}. أول ما يوافق، القطع هتتضاف عليها لوحدها والتذكرة تبان «جاهزة للمتابعة».`
     : hold.status === 'ready'
-      ? 'المخزن الرئيسي وافق والقطع اتضافت على التذكرة — كمّل الشغل.'
-      : `المخزن الرئيسي رفض طلب القطع${hold.rejectReason ? `: ${hold.rejectReason}` : ''}. اطلب قطعة تانية أو كلّم المخزن.`;
+      ? `${getPartsSourceName()} وافق والقطع اتضافت على التذكرة — كمّل الشغل.`
+      : hold.status === 'cancelled'
+        ? 'طلب القطع اتلغى. لو لسه محتاج القطعة اطلبها تاني من التذكرة.'
+        : `${getPartsSourceName()} رفض طلب القطع${hold.rejectReason ? `: ${hold.rejectReason}` : ''}. اطلب قطعة تانية أو كلّم المخزن.`;
   return (
     <div className={`rounded-xl border p-3 text-sm ${lab.cls}`}>
       <b>{lab.icon} {lab.text}</b>

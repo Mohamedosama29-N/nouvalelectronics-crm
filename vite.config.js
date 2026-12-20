@@ -20,6 +20,19 @@ const tursoDevApi = (env) => ({
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(out.body);
     });
+    // 🛠️ /api/fn (تسجيل الدخول والتقارير) مكانش شغال في npm run dev، فمكانش ينفع تدخل السيستم محليًا على Turso
+    server.middlewares.use('/api/fn', async (req, res) => {
+      if (req.method !== 'POST') { res.statusCode = 405; res.end(); return; }
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      let body = {};
+      try { body = JSON.parse(raw || '{}'); } catch { /* */ }
+      const { handleFnRequest } = await import(new URL('./server/functions.js', import.meta.url).href);
+      const out = await handleFnRequest(body, req.headers.authorization, { ...process.env, ...env });
+      res.statusCode = out.status;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(out.body);
+    });
   },
 })
 
@@ -31,6 +44,12 @@ export default defineConfig(({ mode }) => {
     { find: /^firebase\/firestore$/, replacement: fileURLToPath(new URL('./src/firebase/firestoreMetered.js', import.meta.url)) },
   ]
   if (turso) alias.push({ find: /^@firebase\/firestore$/, replacement: fileURLToPath(new URL('./src/firebase/turso/firestore.js', import.meta.url)) })
+  // 🪶 على Turso: Firebase Auth و Cloud Functions مش مستخدمين (الدخول والوظايف من /api) — بدايل خفيفة
+  // بتشيلهم من الملف الأساسي (أول فتح أسرع خصوصاً على الموبايل)
+  if (turso) alias.push(
+    { find: /^firebase\/auth$/, replacement: fileURLToPath(new URL('./src/firebase/turso/authStub.js', import.meta.url)) },
+    { find: /^firebase\/functions$/, replacement: fileURLToPath(new URL('./src/firebase/turso/functionsStub.js', import.meta.url)) },
+  )
 
   return {
     plugins: [react(), ...(turso ? [tursoDevApi(env)] : [])],

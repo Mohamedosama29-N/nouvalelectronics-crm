@@ -40,4 +40,21 @@ describe('ticket payment repair (glued strings like "0150150")', () => {
     const d = await readDoc(c, 'tickets/t');
     expect(d.totalPaid).toBe(150); expect(d.totalCost).toBe(300);
   });
+
+  it('branch profit excludes collected tax (sales and tickets)', async () => {
+    const { branchReport } = await import('../../../server/reports.js');
+    const { tsFromMillis } = await import('../../firebase/turso/wire.js');
+    const c = createLocalClient(); await ensureSchema(c);
+    const now = new Date().toISOString();
+    await importDocs(c, [
+      { path: 'transactions/s1', data: { type: 'sell', warehouseId: 'b1', finalTotal: 1710, taxAmount: 210, remaining: 0, timestamp: tsFromMillis(Date.now()), items: [{ name: 'كارت', price: 1500, cost: 1000, quantity: 1 }] } },
+      { path: 'tickets/t1', data: { assignedCenter: 'b1', totalCost: 100, grandTotal: 114, taxAmount: 14, totalPaid: 114, paymentHistory: [{ amount: 114, date: now }] } },
+    ]);
+    const m = await maintenanceRevenue(c, {});
+    expect(m.total).toBe(114);
+    expect(m.tax).toBe(14);
+    const [row] = await branchReport(c, {});
+    expect(row.tax).toBe(224);
+    expect(row.gross).toBe(1710 - 210 + 114 - 14 - 1000); // 600
+  });
 });

@@ -33,7 +33,7 @@ function BranchesTab({ warehouseMap }) {
   const [from, setFrom] = useState(monthStart()); const [to, setTo] = useState(ymdLocal());
   const [st, run] = useServer('branchReport', { from, to }, [from, to]);
   const rows = st.data?.rows || [];
-  const tot = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, maintenance: a.maintenance + (r.maintenance || 0), cost: a.cost + r.cost, expenses: a.expenses + r.expenses, net: a.net + r.net }), { revenue: 0, maintenance: 0, cost: 0, expenses: 0, net: 0 });
+  const tot = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, tax: a.tax + (r.tax || 0), maintenance: a.maintenance + (r.maintenance || 0), cost: a.cost + r.cost, expenses: a.expenses + r.expenses, net: a.net + r.net }), { revenue: 0, tax: 0, maintenance: 0, cost: 0, expenses: 0, net: 0 });
   const name = (id) => warehouseMap?.[id] || (id === 'main' ? 'المخزن الرئيسي' : id);
   const maxRev = Math.max(1, ...rows.map((r) => r.revenue + (r.maintenance || 0)));
   return (
@@ -41,24 +41,24 @@ function BranchesTab({ warehouseMap }) {
       <Range from={from} to={to} setFrom={setFrom} setTo={setTo} onRefresh={run} loading={st.loading} />
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
-          <thead><tr className="text-slate-500 border-b border-slate-100 dark:border-slate-700">{['الفرع', 'الفواتير', 'المبيعات', 'الصيانة', 'تكلفة البضاعة', 'مجمل الربح', 'المصروفات', 'صافي الربح', 'آجل', 'تذاكر'].map((h) => <th key={h} className="p-2 text-right">{h}</th>)}</tr></thead>
+          <thead><tr className="text-slate-500 border-b border-slate-100 dark:border-slate-700">{['الفرع', 'الفواتير', 'المبيعات', 'ضريبة محصّلة', 'الصيانة', 'تكلفة البضاعة', 'مجمل الربح', 'المصروفات', 'صافي الربح', 'آجل', 'تذاكر'].map((h) => <th key={h} className="p-2 text-right">{h}</th>)}</tr></thead>
           <tbody>
             {rows.sort((a, b) => b.revenue - a.revenue).map((r) => (
               <tr key={r.warehouseId} className="border-b border-slate-50 dark:border-slate-700/50">
                 <td className="p-2 font-bold">{name(r.warehouseId)}<div className="h-1.5 mt-1 rounded-full bg-teal-500" style={{ width: `${((r.revenue + (r.maintenance || 0)) / maxRev) * 100}%` }} /></td>
-                <td className="p-2">{r.invoices}</td><td className="p-2 font-bold">{money(r.revenue)}</td><td className="p-2">{money(r.maintenance || 0)}</td>
+                <td className="p-2">{r.invoices}</td><td className="p-2 font-bold">{money(r.revenue)}</td><td className="p-2 text-slate-500">{money(r.tax || 0)}</td><td className="p-2">{money(r.maintenance || 0)}</td>
                 <td className="p-2">{money(r.cost)}{r.missingCost > 0 && <span className="text-amber-600" title="أصناف من غير سعر تكلفة"> ⚠️{r.missingCost}</span>}</td>
                 <td className="p-2">{money(r.gross)}</td><td className="p-2 text-rose-600">{money(r.expenses)}</td>
                 <td className={`p-2 font-black ${r.net >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{money(r.net)}</td>
                 <td className="p-2 text-amber-600">{money(r.unpaid)}</td><td className="p-2">{r.tickets}</td>
               </tr>
             ))}
-            {rows.length > 1 && <tr className="font-black"><td className="p-2">الإجمالي</td><td /><td className="p-2">{money(tot.revenue)}</td><td className="p-2">{money(tot.maintenance)}</td><td className="p-2">{money(tot.cost)}</td><td className="p-2">{money(tot.revenue + tot.maintenance - tot.cost)}</td><td className="p-2">{money(tot.expenses)}</td><td className="p-2">{money(tot.net)}</td><td /><td /></tr>}
+            {rows.length > 1 && <tr className="font-black"><td className="p-2">الإجمالي</td><td /><td className="p-2">{money(tot.revenue)}</td><td className="p-2">{money(tot.tax || 0)}</td><td className="p-2">{money(tot.maintenance)}</td><td className="p-2">{money(tot.cost)}</td><td className="p-2">{money(tot.revenue - (tot.tax || 0) + tot.maintenance - tot.cost)}</td><td className="p-2">{money(tot.expenses)}</td><td className="p-2">{money(tot.net)}</td><td /><td /></tr>}
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-slate-500">صافي الربح = المبيعات + فلوس الصيانة المقبوضة على التذاكر − تكلفة الأصناف المباعة (من سعر التكلفة المسجّل على الصنف) − مصروفات الفرع. ⚠️ = أصناف اتباعت من غير سعر تكلفة، فالربح الحقيقي أقل من المعروض.</p>
-      {rows.length > 0 && <button type="button" onClick={() => exportToExcel(rows.map((r) => ({ 'الفرع': name(r.warehouseId), 'الفواتير': r.invoices, 'المبيعات': r.revenue, 'الصيانة': r.maintenance || 0, 'التكلفة': r.cost, 'مجمل الربح': r.gross, 'المصروفات': r.expenses, 'صافي الربح': r.net, 'آجل': r.unpaid, 'تذاكر': r.tickets })), `Branches_${from}_${to}`, 'الفروع')} className={`${btn} bg-slate-100 dark:bg-slate-700 w-fit`}>Excel</button>}
+      <p className="text-[11px] text-slate-500">صافي الربح = (المبيعات + فلوس الصيانة) من غير الضريبة المحصّلة عليهم المقبوضة على التذاكر − تكلفة الأصناف المباعة (من سعر التكلفة المسجّل على الصنف) − مصروفات الفرع. ⚠️ = أصناف اتباعت من غير سعر تكلفة، فالربح الحقيقي أقل من المعروض.</p>
+      {rows.length > 0 && <button type="button" onClick={() => exportToExcel(rows.map((r) => ({ 'الفرع': name(r.warehouseId), 'الفواتير': r.invoices, 'المبيعات': r.revenue, 'الضريبة': r.tax || 0, 'الصيانة': r.maintenance || 0, 'التكلفة': r.cost, 'مجمل الربح': r.gross, 'المصروفات': r.expenses, 'صافي الربح': r.net, 'آجل': r.unpaid, 'تذاكر': r.tickets })), `Branches_${from}_${to}`, 'الفروع')} className={`${btn} bg-slate-100 dark:bg-slate-700 w-fit`}>Excel</button>}
     </div>
   );
 }

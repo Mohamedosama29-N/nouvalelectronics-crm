@@ -2,6 +2,7 @@
 // لكل تذكرة توكن عشوائي طويل (trackToken)، ونسخة "عامة" من بياناتها في
 // ticketTracking/{token} فيها اللي العميل محتاج يشوفه بس (من غير تليفون/عنوان/ملاحظات داخلية).
 // قواعد Firestore: أي حد يقدر يقرا مستند بالتوكن بتاعه (get) لكن مايقدرش يعمل list.
+import { NO_BRANCH, NO_BRANCH_LABEL } from './branch';
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { TICKET_STATUSES, TICKET_TERMINAL_STATUSES } from '../constants/tickets';
@@ -45,7 +46,8 @@ export function buildPublicView(t, { centerName = '', company = '', companyPhone
     amount: showMoney && cost ? cost : null,
     remaining: showMoney && remaining ? remaining : null,
     warranty: t.warrantyStatus === 'in_warranty',
-    centerName, company, companyPhone,
+    // «بدون فرع» اسم داخلي — مايظهرش للعميل
+    centerName: centerName === NO_BRANCH_LABEL || centerName === NO_BRANCH ? '' : centerName, company, companyPhone,
     createdAt: iso(t.createdAt),
     updatedAt: serverTimestamp(),
   };

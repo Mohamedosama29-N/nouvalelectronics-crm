@@ -58,6 +58,11 @@ export function FinanceManager({ appUser, systemSettings }) {
   const [loading, setLoading] = useState(true);
   const [revenue, setRevenue] = useState(0);
   const [refunds, setRefunds] = useState(0);
+  // 🛠️ صافي الربح بقى نفس حساب تقرير الفروع: من غير الضريبة المحصّلة، وطارح تكلفة البضاعة المباعة
+  const [salesTax, setSalesTax] = useState(0);
+  const [maintTax, setMaintTax] = useState(0);
+  const [cogs, setCogs] = useState(0);
+  const [missingCost, setMissingCost] = useState(0);
   const [maintenance, setMaintenance] = useState(0);
   const [expenses, setExpenses] = useState([]);
   const [dailyRevenue, setDailyRevenue] = useState([]);
@@ -86,21 +91,32 @@ export function FinanceManager({ appUser, systemSettings }) {
       const salesSnap = await getDocs(salesQuery);
 
       let totalRevenue = 0;
+      let totalTax = 0; let totalCogs = 0; let noCost = 0;
       const dailyTotals = {};
       salesSnap.docs.forEach((d) => {
         const data = d.data();
         const amount = txAmount(data);
         totalRevenue += amount;
+        totalTax += Number(data.taxAmount) || 0;
+        (data.items || []).forEach((it) => {
+          if (it.isService || it.underWarranty) return;
+          if (it.cost === undefined || it.cost === null || it.cost === '') { noCost += 1; return; }
+          totalCogs += (Number(it.cost) || 0) * (Number(it.quantity) || 1);
+        });
         const date = data.timestamp?.toDate?.() || new Date(data.timestamp);
         const dateStr = ymdLocal(date);
         dailyTotals[dateStr] = (dailyTotals[dateStr] || 0) + amount;
       });
       setRevenue(totalRevenue);
+      setSalesTax(Math.round(totalTax * 100) / 100);
+      setCogs(Math.round(totalCogs * 100) / 100);
+      setMissingCost(noCost);
       // 🆕 إيرادات الصيانة (فلوس اتقبضت على التذاكر) — مكانتش داخلة في المالية خالص
       try {
         const m = DB_IS_TURSO ? await callServerFn('maintenanceRevenue', { from: ymdLocal(startDate), to: ymdLocal(new Date()) }) : { total: 0 };
         setMaintenance(Number(m?.total) || 0);
-      } catch (e) { console.warn('maintenance revenue', e); setMaintenance(0); }
+        setMaintTax(Number(m?.tax) || 0);
+      } catch (e) { console.warn('maintenance revenue', e); setMaintenance(0); setMaintTax(0); }
       setDailyRevenue(
         Object.entries(dailyTotals)
           .sort(([a], [b]) => a.localeCompare(b))
@@ -151,7 +167,8 @@ export function FinanceManager({ appUser, systemSettings }) {
   const totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
   // 🛠️ "المرتجعات" هنا مرتجعات قطع غيار للمخزن (حركة مخزون) مش فلوس اترجعت لعميل،
   // فكانت بتتخصم من الربح غلط. بتتعرض للعلم بس.
-  const netProfit = revenue + maintenance - totalExpenses;
+  const taxCollected = salesTax + maintTax;
+  const netProfit = revenue + maintenance - taxCollected - cogs - totalExpenses;
 
   const expensesByCategory = EXPENSE_CATEGORIES.map((cat) => ({
     name: cat,
@@ -266,7 +283,8 @@ export function FinanceManager({ appUser, systemSettings }) {
             <div className={`p-5 rounded-2xl border ${netProfit >= 0 ? 'bg-teal-50 dark:bg-teal-900/20 border-teal-100 dark:border-teal-800' : 'bg-rose-50 dark:bg-rose-900/20 border-rose-100 dark:border-rose-800'}`}>
               <div className={`flex items-center gap-2 mb-2 ${netProfit >= 0 ? 'text-teal-600' : 'text-rose-600'}`}><Wallet size={18}/> <span className="text-xs font-bold">صافي الربح</span></div>
               <p className="text-2xl font-black text-slate-800 dark:text-white break-words">{fmtMoney(netProfit)} ج</p>
-              <p className="text-[11px] text-slate-500 mt-1">الإيرادات − المصروفات</p>
+              <p className="text-[11px] text-slate-500 mt-1">الإيرادات − الضريبة ({fmtMoney(taxCollected)}) − تكلفة البضاعة ({fmtMoney(cogs)}) − المصروفات</p>
+              {missingCost > 0 && <p className="text-[10px] text-amber-600 mt-1">⚠️ {missingCost} صنف اتباع من غير سعر تكلفة — الربح الحقيقي أقل</p>}
             </div>
           </div>
 

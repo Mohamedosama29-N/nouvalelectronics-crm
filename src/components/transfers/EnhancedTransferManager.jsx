@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { watchMirror } from '../../data/mirror';
 import {
-  collection, addDoc, getDocs, getDoc, setDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, onSnapshot, increment, limit, runTransaction
+  collection, addDoc, getDoc, setDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, onSnapshot, increment, limit, runTransaction
 } from 'firebase/firestore';
 import {
   ArrowRightLeft,
@@ -15,7 +15,11 @@ import {
   PackageCheck,
   KeyRound,
   Copy,
-  ScanLine
+  ScanLine,
+  Clock,
+  AlertTriangle,
+  BellRing,
+  Ban
 } from 'lucide-react';
 import { BarcodeScannerModal } from '../common/BarcodeScannerModal';
 import { db } from '../../firebase/config';
@@ -24,7 +28,9 @@ import { showConfirm, showError, showSuccess } from '../../utils/alerts';
 import { formatDate } from '../../utils/format';
 import { buildInventorySearchTokens, normalizeSearch } from '../../utils/search';
 import { exportToCSV } from '../../utils/exportUtils';
-import { CONSUME_WAREHOUSE, fulfillPartsRequest, markPartsRequestRejected, mustRequestParts } from '../../utils/partsRequest';
+import { hasNoBranch } from '../../utils/branch';
+import { getInventoryBySerial } from '../../utils/inventorySearch';
+import { CONSUME_WAREHOUSE, canApprovePartsRequest, cancelMyPartsRequest, cancelOpenPartsRequests, fulfillPartsRequest, markPartsRequestRejected, mustRequestParts, notifyPartsApprovers, notifyPartsRequester, waitingAge } from '../../utils/partsRequest';
 
 // 🆕 مراحل التحويل: pending (طلب) → approved (تمت الموافقة) → shipped (تم الإرسال للمخزن)
 // → received (تم الاستلام). الخصم والإضافة الفعلية للمخزون بتحصل في مرحلة الاستلام بس،
@@ -37,7 +43,23 @@ const STATUS_META = {
   approved: { label: 'تمت الموافقة',                cls: 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300' },
   shipped:  { label: 'تم الإرسال للمخزن المحوَّل إليه', cls: 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300' },
   received: { label: 'تم الاستلام',                 cls: 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300' },
-  rejected: { label: 'مرفوض',                       cls: 'bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300' }
+  rejected: { label: 'مرفوض',                       cls: 'bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300' },
+  cancelled: { label: 'اتلغى',                      cls: 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300' }
+};
+const isPartsReq = (t) => t?.purpose === 'ticket' || t?.purpose === 'invoice';
+const tsMs = (v) => v?.toMillis?.() ?? (v?.seconds ? v.seconds * 1000 : (v ? new Date(v).getTime() : 0));
+const AGE_CLS = {
+  ok: 'text-emerald-700 bg-emerald-50 dark:bg-emerald-900/30 dark:text-emerald-300',
+  slow: 'text-amber-700 bg-amber-50 dark:bg-amber-900/30 dark:text-amber-300',
+  late: 'text-rose-700 bg-rose-50 dark:bg-rose-900/30 dark:text-rose-300',
+};
+// المرحلة الحالية: مين المفروض يتحرك دلوقتي
+const nextStep = (t) => {
+  if (isPartsReq(t)) return t.status === 'pending' ? 'مستني موافقة مسؤول المخزن وصرف القطع' : 'مستني الصرف';
+  if (t.status === 'pending') return 'مستني موافقة المخزن المرسل';
+  if (t.status === 'approved') return 'اتوافق — مستني الشحن';
+  if (t.status === 'shipped') return 'في الطريق — مستني الاستلام بالكود';
+  return '';
 };
 
 // 🆕 الطلب الواحد ممكن يضم أكتر من صنف (items). الطلبات القديمة (صنف واحد) بتتحوّل لنفس الشكل.
@@ -69,12 +91,8 @@ function StatusBadge({ status }) {
 
 // صنف بسيريال معيّن في مخزن معيّن (من غير ما نستبعد الأصناف القديمة اللي مالهاش isDeleted)
 async function findStockDoc(serialNumber, warehouseId) {
-  const snap = await getDocs(query(
-    collection(db, 'inventory'),
-    where('serialNumber', '==', serialNumber),
-    where('warehouseId', '==', warehouseId),
-    limit(10)
-  ));
+  // 🛠️ بكل صيغ السيريال (حروف كبيرة/صغيرة/رقم) — كان استلام التحويل ممكن يعمل صنف مكرر لو الصيغة مختلفة
+  const snap = await getInventoryBySerial(serialNumber, [['warehouseId', '==', warehouseId]]);
   const alive = snap.docs.filter((d) => d.data().isDeleted !== true);
   // لو فيه أكتر من سجل لنفس الصنف في نفس المخزن: الأكبر كمية
   alive.sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
@@ -131,7 +149,14 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
   // الموافقة والإرسال والرفض: المخزن الرئيسي/الأدمن أو صاحب صلاحية approveTransfer
   // 📦 طلبات قطع الغيار للموظف اللي مالوش مخزن: الوجهة تذكرة/فاتورة مش مخزن
   const destName = (r) => (r?.toWarehouseId === CONSUME_WAREHOUSE ? `📦 ${r.targetLabel || 'تذكرة/فاتورة'}` : (warehouseMap[r?.toWarehouseId] || r?.toWarehouseId || ''));
-  const canActOnTransfer = () => isMainWarehouse || !!appUser.permissions?.approveTransfer;
+  // طلبات قطع الغيار: الموافقة/الرفض لمسؤول المخزن اللي الطلب خارج منه (أو الأدمن) بس
+  const canActOnTransfer = (req) => (isPartsReq(req) ? canApprovePartsRequest(appUser, req) : (isMainWarehouse || !!appUser.permissions?.approveTransfer));
+  // ⏱️ ساعة بتتحدّث كل دقيقة عشان «بقاله قد إيه» يفضل مظبوط والشاشة مفتوحة
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t); }, []);
+  const [stageFilter, setStageFilter] = useState('all');
+  // طلبات قطع لتذاكر/فواتير اتمسحت أو اتلغت (يتيمة)
+  const [orphans, setOrphans] = useState(() => new Set());
   // الاستلام: مستخدمو المخزن المحوَّل إليه فقط (والأدمن) - وبكود الاستلام
   const canReceiveTransfer = (t) => t.toWarehouseId === currentWarehouseId || appUser.role === 'admin';
 
@@ -148,9 +173,19 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
       }
     }
 
-    const unsub = onSnapshot(query(q, limit(150)), snap => {
-      setTransfers(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    });
+    // 🆕 مسؤول أي مخزن بيشوف كمان الطلبات الخارجة من مخزنه (زي طلبات قطع الغيار لمخزن بدر مثلاً)
+    const parts = { a: [], b: [] };
+    const merge = () => {
+      const m = new Map();
+      [...parts.a, ...parts.b].forEach((t) => m.set(t.id, t));
+      setTransfers([...m.values()]);
+    };
+    const unsub1 = onSnapshot(query(q, limit(150)), snap => { parts.a = snap.docs.map(d => ({ id: d.id, ...d.data() })); merge(); });
+    let unsub2 = () => {};
+    if (!appUser.permissions?.viewAllWarehouses && !mustRequestParts(appUser) && !isMainWarehouse && currentWarehouseId) {
+      unsub2 = onSnapshot(query(collection(db, 'transfers'), where('fromWarehouseId', '==', currentWarehouseId), orderBy('createdAt', 'desc'), limit(150)), snap => { parts.b = snap.docs.map(d => ({ id: d.id, ...d.data() })); merge(); });
+    }
+    const unsub = () => { unsub1(); unsub2(); };
 
     // 📉 المخزون من المرايا المحلية + التعديلات الجديدة بس (بدل ما يتقري 1000 صنف كل ما الشاشة تتفتح)
     const invUnsub = watchMirror('inventory', { wheres: [['warehouseId', '==', isMainWarehouse ? 'main' : currentWarehouseId], ['isDeleted', '==', false]] }, (l) => setInventory(l));
@@ -264,6 +299,11 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
   };
 
   const handleSubmitRequest = async () => {
+    // 🚫 موظف «بدون فرع» مالوش مخزن يستلم عليه تحويل — قطع الغيار بتتطلب من جوه التذكرة/الفاتورة
+    if (!isMainWarehouse && hasNoBranch(appUser)) {
+      showError('حسابك «بدون فرع» — مفيش مخزن يتحوّل عليه. اطلب القطع من جوه التذكرة أو الفاتورة.');
+      return;
+    }
     // لو في صنف مختار لسه ما اتضافش للسلة، بنضيفه تلقائيًا عشان ميضيعش
     let items = cart;
     if (selectedProduct) {
@@ -341,6 +381,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
       setGlobalLoading(true);
       try {
         await fulfillPartsRequest(req, appUser);
+        notifyPartsRequester(req, `✅ القطع اتصرفت — ${req.targetLabel || ''}`, summarizeItems(req), appUser.name || '').catch(() => {});
         await logUserActivity(appUser, 'صرف قطع غيار على طلب', `${summarizeItems(req)} لـ${req.targetLabel || ''}`);
         showSuccess(req.purpose === 'ticket' ? 'اتصرفت القطع واتضافت على التذكرة' : 'اتصرفت القطع — الفاتورة جاهزة للتكملة عند الموظف');
       } catch (e) {
@@ -579,17 +620,25 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
         details: `سبب الرفض: ${rejectReason}`
       }];
 
-      await updateDoc(doc(db, 'transfers', rejectingReq.id), {
-        status: 'rejected',
-        rejectReason: rejectReason,
-        processedAt: serverTimestamp(),
-        processedBy: appUser.name || appUser.email,
-        processedById: appUser.id,
-        log: updatedLog
+      // 🛠️ transaction: لو حد تاني وافق/صرف في نفس اللحظة، الرفض مايكتبش فوقه (قبل كده كان ممكن
+      // الطلب يتعلّم «مرفوض» بعد ما القطع اتصرفت فعلاً على التذكرة)
+      await runTransaction(db, async (tx) => {
+        const r = doc(db, 'transfers', rejectingReq.id);
+        const cur = await tx.get(r);
+        if (!cur.exists() || !['pending', 'approved'].includes(cur.data().status)) throw new Error('الطلب ده اتعمل عليه إجراء قبل كده');
+        tx.update(r, {
+          status: 'rejected',
+          rejectReason: rejectReason,
+          processedAt: serverTimestamp(),
+          processedBy: appUser.name || appUser.email,
+          processedById: appUser.id,
+          log: updatedLog
+        });
       });
       
       if (rejectingReq.purpose) {
         try { await markPartsRequestRejected(rejectingReq, rejectReason, appUser); } catch (e2) { console.warn('parts request reject', e2); }
+        notifyPartsRequester(rejectingReq, `❌ طلب القطع اترفض — ${rejectingReq.targetLabel || ''}`, rejectReason, appUser.name || '').catch(() => {});
       }
       await logUserActivity(appUser, 'رفض تحويل مخزني', `رفض طلب فرع ${destName(rejectingReq)} بسبب: ${rejectReason}`);
       showSuccess("تم رفض الطلب بنجاح");
@@ -608,7 +657,66 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
     setShowLogModal(true);
   };
 
-  const pendingRequests = filteredTransfers.filter(t => ACTIVE_STATUSES.includes(t.status));
+  const allPending = filteredTransfers.filter(t => ACTIVE_STATUSES.includes(t.status));
+  // الأقدم الأول: اللي مستني من بدري هو اللي محتاج يتحرك
+  const pendingSorted = [...allPending].sort((a, b) => tsMs(a.createdAt) - tsMs(b.createdAt));
+  const pendingRequests = pendingSorted.filter((t) => {
+    if (stageFilter === 'all') return true;
+    if (stageFilter === 'parts') return isPartsReq(t);
+    if (stageFilter === 'mine') return canActOnTransfer(t) || (t.status === 'shipped' && canReceiveTransfer(t));
+    if (stageFilter === 'late') return waitingAge(t.createdAt, now).level === 'late';
+    return t.status === stageFilter;
+  });
+  const pendingStats = {
+    total: allPending.length,
+    pending: allPending.filter((t) => t.status === 'pending').length,
+    approved: allPending.filter((t) => t.status === 'approved').length,
+    shipped: allPending.filter((t) => t.status === 'shipped').length,
+    parts: allPending.filter(isPartsReq).length,
+    late: allPending.filter((t) => waitingAge(t.createdAt, now).level === 'late').length,
+    mine: allPending.filter((t) => canActOnTransfer(t) || (t.status === 'shipped' && canReceiveTransfer(t))).length,
+    oldest: pendingSorted[0] ? waitingAge(pendingSorted[0].createdAt, now) : null,
+  };
+
+  // 🔍 طلب قطع لتذكرة اتمسحت/فاتورة اتلغت؟ (الطلبات القديمة قبل الإلغاء التلقائي) → بيتعلّم «يتيم» ويتلغي بضغطة
+  const orphanKey = allPending.filter(isPartsReq).map((t) => `${t.id}:${t.ticketId || t.heldInvoiceId || ''}`).join(',');
+  useEffect(() => {
+    let alive = true;
+    const list = allPending.filter(isPartsReq);
+    if (!list.length) return undefined; // orphans بتتفلتر على الطلبات الجارية وقت العرض، فالقيم القديمة مالهاش أثر
+    Promise.all(list.map(async (t) => {
+      try {
+        if (t.purpose === 'ticket' && t.ticketId) { const s2 = await getDoc(doc(db, 'tickets', t.ticketId)); return !s2.exists() || s2.data().isDeleted === true ? t.id : null; }
+        if (t.purpose === 'invoice' && t.heldInvoiceId) { const s2 = await getDoc(doc(db, 'heldInvoices', t.heldInvoiceId)); return !s2.exists() || ['cancelled', 'completed'].includes(s2.data().status) ? t.id : null; }
+      } catch { /* مفيش صلاحية قراءة → منعلّمهوش */ }
+      return null;
+    })).then((ids) => { if (alive) setOrphans(new Set(ids.filter(Boolean))); });
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- بيتعاد الحساب لما قايمة طلبات القطع نفسها تتغيّر بس
+  }, [orphanKey]);
+
+  const cancelOrphan = async (req) => {
+    if (!(await showConfirm('إلغاء طلب يتيم', `${req.purpose === 'ticket' ? 'التذكرة' : 'الفاتورة'} بتاعة الطلب ده مش موجودة/اتقفلت. نلغي الطلب من غير ما نصرف قطع؟`))) return;
+    setGlobalLoading(true);
+    try {
+      const n = await cancelOpenPartsRequests({ ...(req.purpose === 'ticket' ? { ticketIds: [req.ticketId] } : { heldInvoiceId: req.heldInvoiceId }), reason: req.purpose === 'ticket' ? 'التذكرة اتمسحت' : 'الفاتورة المعلّقة اتلغت/اتقفلت', user: appUser });
+      showSuccess(n ? 'الطلب اتلغى' : 'الطلب كان اتقفل قبل كده');
+    } catch (e) { showError(e.message); }
+    setGlobalLoading(false);
+  };
+  const cancelOwn = async (req) => {
+    if (!(await showConfirm('إلغاء الطلب', `إلغاء طلب (${summarizeItems(req)})؟`))) return;
+    setGlobalLoading(true);
+    try { await cancelMyPartsRequest(req, appUser); showSuccess('الطلب اتلغى'); } catch (e) { showError(e.message); }
+    setGlobalLoading(false);
+  };
+  const remind = async (req) => {
+    try {
+      const n = await notifyPartsApprovers(req, appUser.name || appUser.email || '', `⏰ تذكير: طلب قطع مستني ${waitingAge(req.createdAt, now).text}`);
+      await updateDoc(doc(db, 'transfers', req.id), { lastReminderAt: new Date().toISOString(), log: [...(req.log || []), { action: 'تذكير لمسؤول المخزن', timestamp: new Date().toISOString(), by: appUser.name || '' }] });
+      showSuccess(n ? `اتبعت تذكير لـ${n} من مسؤولي المخزن` : 'اتبعت تذكير للإدارة (مفيش مسؤول مخزن متسجل على المخزن ده)');
+    } catch (e) { showError(e.message); }
+  };
   const processedRequests = filteredTransfers.filter(t => !ACTIVE_STATUSES.includes(t.status));
   const uniqueWarehouses = [...new Set([
     ...transfers.map(t => t.toWarehouseId),
@@ -911,6 +1019,44 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
         )}
 
         {activeTab === 'pending' && (
+          <>
+          {/* ⏱️ ملخص الطلبات المعلّقة: كام طلب، الأقدم بقاله قد إيه، ومين مستني مين */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4">
+              <p className="text-[11px] font-bold text-slate-500">طلبات معلّقة</p>
+              <p className="text-2xl font-black text-slate-800 dark:text-white">{pendingStats.total}</p>
+              <p className="text-[10px] text-slate-500 mt-1">موافقة {pendingStats.pending} · شحن {pendingStats.approved} · استلام {pendingStats.shipped}</p>
+            </div>
+            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4">
+              <p className="text-[11px] font-bold text-slate-500">مطلوب منك تتحرك</p>
+              <p className="text-2xl font-black text-teal-700 dark:text-teal-300">{pendingStats.mine}</p>
+              <p className="text-[10px] text-slate-500 mt-1">طلبات قطع غيار: {pendingStats.parts}</p>
+            </div>
+            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4">
+              <p className="text-[11px] font-bold text-slate-500">أقدم طلب مستني</p>
+              <p className={`text-lg font-black mt-1 inline-block px-2 rounded-lg ${pendingStats.oldest ? AGE_CLS[pendingStats.oldest.level] : 'text-slate-400'}`}>{pendingStats.oldest ? pendingStats.oldest.text : '—'}</p>
+            </div>
+            <div className={`border rounded-2xl p-4 ${pendingStats.late ? 'bg-rose-50 border-rose-200 dark:bg-rose-900/20 dark:border-rose-800' : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700'}`}>
+              <p className="text-[11px] font-bold text-slate-500 flex items-center gap-1"><AlertTriangle size={12}/> متأخرة (أكتر من يوم)</p>
+              <p className={`text-2xl font-black ${pendingStats.late ? 'text-rose-600' : 'text-slate-800 dark:text-white'}`}>{pendingStats.late}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 mb-3">
+            {[
+              { id: 'all', label: `الكل (${pendingStats.total})` },
+              { id: 'mine', label: `مطلوب مني (${pendingStats.mine})` },
+              { id: 'pending', label: `مستني موافقة (${pendingStats.pending})` },
+              { id: 'approved', label: `مستني شحن (${pendingStats.approved})` },
+              { id: 'shipped', label: `في الطريق (${pendingStats.shipped})` },
+              { id: 'parts', label: `📦 قطع غيار لتذاكر/فواتير (${pendingStats.parts})` },
+              { id: 'late', label: `⏰ متأخرة (${pendingStats.late})` },
+            ].map((f) => (
+              <button key={f.id} onClick={() => setStageFilter(f.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${stageFilter === f.id ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'}`}>
+                {f.label}
+              </button>
+            ))}
+          </div>
           <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-right text-sm">
@@ -922,6 +1068,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                     <th className="p-4 text-center">الكمية</th>
                     <th className="p-4">الأولوية</th>
                     <th className="p-4">المرحلة</th>
+                    <th className="p-4">بقاله</th>
                     <th className="p-4">بواسطة</th>
                     <th className="p-4">ملاحظات</th>
                     <th className="p-4">سجل</th>
@@ -929,7 +1076,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50 dark:divide-slate-700">
-                  {pendingRequests.length === 0 ? <tr><td colSpan="10" className="p-12 text-center text-slate-400">لا توجد طلبات جارية</td></tr> :
+                  {pendingRequests.length === 0 ? <tr><td colSpan="11" className="p-12 text-center text-slate-400">{stageFilter === 'all' ? 'لا توجد طلبات جارية' : 'مفيش طلبات في الفلتر ده'}</td></tr> :
                     pendingRequests.map(req => (
                       <tr key={req.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                         <td className="p-4 font-black text-teal-700 dark:text-teal-400">{warehouseMap[req.fromWarehouseId]}</td>
@@ -953,6 +1100,19 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                           {req.status === 'shipped' && (req.codeAttempts || 0) >= MAX_CODE_ATTEMPTS && (
                             <p className="text-[9px] text-rose-600 mt-1">الاستلام موقوف - يحتاج كود جديد</p>
                           )}
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{nextStep(req)}</p>
+                          {orphans.has(req.id) && (
+                            <p className="text-[10px] font-bold text-rose-600 mt-1 flex items-center gap-1"><AlertTriangle size={11}/> {req.purpose === 'ticket' ? 'التذكرة اتمسحت' : 'الفاتورة اتلغت/اتقفلت'}</p>
+                          )}
+                        </td>
+                        <td className="p-4 text-xs whitespace-nowrap">
+                          {(() => { const a = waitingAge(req.createdAt, now); return (
+                            <span className={`px-2 py-1 rounded-lg font-bold inline-flex items-center gap-1 ${AGE_CLS[a.level]}`}><Clock size={11}/> {a.text}</span>
+                          ); })()}
+                          <p className="text-[9px] text-slate-500 mt-1">اتطلب: {formatDate(req.createdAt)}</p>
+                          {req.processedAt && <p className="text-[9px] text-slate-500">اتوافق: {formatDate(req.processedAt)}</p>}
+                          {req.shippedAt && <p className="text-[9px] text-slate-500">اتشحن: {formatDate(req.shippedAt)}</p>}
+                          {req.lastReminderAt && <p className="text-[9px] text-amber-600">آخر تذكير: {formatDate(req.lastReminderAt)}</p>}
                         </td>
                         <td className="p-4 text-xs text-slate-500 dark:text-slate-400">
                           <p className="font-bold text-slate-700 dark:text-slate-300 mb-0.5">{req.requestedBy}</p>
@@ -971,17 +1131,32 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                         </td>
                         <td className="p-4 text-center">
                           <div className="flex justify-center gap-2 flex-wrap">
-                            {req.status === 'pending' && canActOnTransfer() && (
+                            {orphans.has(req.id) && (canActOnTransfer(req) || req.requestedById === appUser.id) && (
+                              <button onClick={() => cancelOrphan(req)} className="bg-rose-600 text-white px-3 py-2 rounded-xl hover:bg-rose-700 text-xs font-bold flex items-center gap-1" title="إلغاء الطلب اليتيم">
+                                <Ban size={14}/> إلغاء الطلب
+                              </button>
+                            )}
+                            {isPartsReq(req) && req.status === 'pending' && req.requestedById === appUser.id && !orphans.has(req.id) && (
+                              <>
+                                <button onClick={() => remind(req)} className="bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 px-3 py-2 rounded-xl hover:bg-amber-500 hover:text-white text-xs font-bold flex items-center gap-1" title="تذكير مسؤول المخزن">
+                                  <BellRing size={14}/> تذكير
+                                </button>
+                                <button onClick={() => cancelOwn(req)} className="bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-3 py-2 rounded-xl hover:bg-slate-200 text-xs font-bold flex items-center gap-1" title="إلغاء طلبي">
+                                  <Ban size={14}/> إلغاء
+                                </button>
+                              </>
+                            )}
+                            {req.status === 'pending' && canActOnTransfer(req) && !orphans.has(req.id) && (
                               <button onClick={()=>handleApprove(req)} className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-3 py-2 rounded-xl hover:bg-emerald-500 dark:hover:bg-emerald-800 hover:text-white text-xs font-bold flex items-center gap-1" title="موافقة">
                                 <Check size={16}/> موافقة
                               </button>
                             )}
-                            {req.status === 'approved' && canActOnTransfer() && (
+                            {req.status === 'approved' && canActOnTransfer(req) && (
                               <button onClick={()=>handleShip(req)} className="bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 px-3 py-2 rounded-xl hover:bg-indigo-600 hover:text-white text-xs font-bold flex items-center gap-1" title="تم الإرسال">
                                 <Truck size={16}/> تم الإرسال
                               </button>
                             )}
-                            {req.status === 'shipped' && canActOnTransfer() && (
+                            {req.status === 'shipped' && canActOnTransfer(req) && (
                               <>
                                 <button onClick={()=>handleShowCode(req)} className="bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 px-3 py-2 rounded-xl hover:bg-amber-500 hover:text-white text-xs font-bold flex items-center gap-1" title="عرض كود الاستلام">
                                   <KeyRound size={16}/> الكود
@@ -996,12 +1171,12 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                                 <PackageCheck size={16}/> تم الاستلام
                               </button>
                             )}
-                            {(req.status === 'pending' || req.status === 'approved') && canActOnTransfer() && (canReject || isMainWarehouse) && (
+                            {(req.status === 'pending' || req.status === 'approved') && canActOnTransfer(req) && (isPartsReq(req) || canReject || isMainWarehouse) && (
                               <button onClick={()=>setRejectingReq(req)} className="bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 p-2 rounded-xl hover:bg-rose-500 dark:hover:bg-rose-800 hover:text-white" title="رفض / إلغاء">
                                 <X size={16}/>
                               </button>
                             )}
-                            {!(canActOnTransfer() || (req.status === 'shipped' && canReceiveTransfer(req))) && (
+                            {!(canActOnTransfer(req) || (req.status === 'shipped' && canReceiveTransfer(req))) && (
                               <span className="bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 px-3 py-1.5 rounded-lg text-[10px] font-bold border border-amber-100 dark:border-amber-800 flex items-center gap-1 w-max">
                                 <Loader2 size={12} className="animate-spin"/> {req.status === 'shipped' ? 'في الطريق إليك' : 'بالانتظار'}
                               </span>
@@ -1015,6 +1190,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
               </table>
             </div>
           </div>
+          </>
         )}
 
         {activeTab === 'history' && (
@@ -1074,8 +1250,12 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                           )}
                         </td>
                         <td className="p-4 text-xs text-slate-500 dark:text-slate-400">
-                          <p className="font-bold text-slate-700 dark:text-slate-300 mb-0.5">{formatDate(req.receivedAt || req.processedAt)}</p>
-                          <p className="text-[9px]">بواسطة: {req.receivedBy || req.processedBy}</p>
+                          <p className="font-bold text-slate-700 dark:text-slate-300 mb-0.5">{formatDate(req.receivedAt || req.processedAt || req.cancelledAt)}</p>
+                          <p className="text-[9px]">بواسطة: {req.receivedBy || req.processedBy || req.cancelledBy || '-'}</p>
+                          {req.cancelReason && <p className="text-[9px] text-slate-500">السبب: {req.cancelReason}</p>}
+                          {(req.receivedAt || req.processedAt || req.cancelledAt) && req.createdAt && (
+                            <p className="text-[9px] text-teal-600">خد: {waitingAge(req.createdAt, tsMs(req.receivedAt || req.processedAt || req.cancelledAt)).text.replace(/^من /, '')}</p>
+                          )}
                         </td>
                       </tr>
                     ))

@@ -459,11 +459,7 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
           )}
         </form>
         
-        <div className="mt-6 text-center">
-          <p className="text-[10px] text-slate-400 dark:text-slate-500">
-            أول مستخدم يسجل الدخول يصبح مديراً للنظام تلقائياً
-          </p>
-        </div>
+        {/* 🛠️ كان مكتوب «أول مستخدم يسجل الدخول يصبح مديراً» — المسار ده اتقفل من زمان (ثغرة)، والجملة كانت مضلّلة */}
       </div>
 
       {showResetModal && (

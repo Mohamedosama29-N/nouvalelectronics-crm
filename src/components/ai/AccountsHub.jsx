@@ -13,6 +13,7 @@ import { useIntent } from '../../hooks/useIntent';
 import { useMyShift } from '../../hooks/useMyShift';
 import { toDate } from '../../utils/liveStats';
 import { ymdLocal } from '../../utils/localDate';
+import { getInventoryBySerial } from '../../utils/inventorySearch';
 
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const inp = 'border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500';
@@ -40,8 +41,10 @@ function useWarehouses() {
 }
 
 const findInventory = async (serial, warehouseId) => {
-  const s = await getDocs(query(collection(db, 'inventory'), where('serialNumber', '==', normalizeSerial(serial)), where('warehouseId', '==', warehouseId), limit(1)));
-  return s.empty ? null : s.docs[0];
+  // 🛠️ بكل صيغ السيريال (المشتريات كانت بتعمل صنف جديد مكرر لو السيريال القديم متسجل بحروف كبيرة)
+  const s = await getInventoryBySerial(serial, [['warehouseId', '==', warehouseId]]);
+  const alive = s.docs.filter((d) => d.data().isDeleted !== true);
+  return alive[0] || null;
 };
 
 // ================================================================ (48) الموردين وأوامر الشراء

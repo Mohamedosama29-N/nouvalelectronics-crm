@@ -11,6 +11,7 @@ import {
   Download
 } from 'lucide-react';
 import { db } from '../../firebase/config';
+import { getInventoryBySerial } from '../../utils/inventorySearch';
 import { logUserActivity } from '../../utils/activityLog';
 import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alerts';
 import { buildInventorySearchTokens, normalizeSearch, normalizeSerial } from '../../utils/search';
@@ -108,12 +109,8 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
       const term = normalizeSerial(searchProduct);
       
       // ✅ البحث في المخزون
-      const q = query(
-        collection(db, 'inventory'),
-        where('serialNumber', '==', term),
-        where('isDeleted', '==', false)
-      );
-      const snap = await getDocs(q);
+      // 🛠️ بكل صيغ السيريال (كان بيفوّت السيريالات اللي فيها حروف كبيرة أو متخزنة كرقم)
+      const snap = await getInventoryBySerial(searchProduct, [['isDeleted', '==', false]]);
       
       if (!snap.empty) {
         const product = snap.docs[0].data();
@@ -279,13 +276,8 @@ const handleApproveReturn = async (returnId) => {
     // ✅ 1. مرتجع جديد - قطع غيار (يضاف للمخزن المستهدف)
     if (reason === 'new_spare_parts') {
       // البحث عن المنتج في المخزن المستهدف
-      const targetQ = query(
-        collection(db, 'inventory'),
-        where('serialNumber', '==', serialNumber),
-        where('warehouseId', '==', approveData.toWarehouse),
-        limit(10)
-      );
-      const targetDocs = (await getDocs(targetQ)).docs.filter((d) => d.data().isDeleted !== true);
+      // 🛠️ بكل صيغ السيريال (كان المرتجع ممكن يعمل صنف مكرر بدل ما يزوّد الموجود)
+      const targetDocs = (await getInventoryBySerial(serialNumber, [['warehouseId', '==', approveData.toWarehouse]])).docs.filter((d) => d.data().isDeleted !== true);
       
       if (targetDocs.length > 0) {
         // ✅ إضافة الكمية للمنتج الموجود

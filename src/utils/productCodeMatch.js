@@ -101,10 +101,12 @@ export const classifyTextMatches = (candidates, rawCode, { truncated = false, my
 };
 
 // نص موحّد لرسالة المستخدم
-export const describeMatchResult = (result, code, warehouseName = (id) => id) => {
+export const describeMatchResult = (result, code, warehouseName = (id) => id, opts = {}) => {
   if (result.status === 'elsewhere') {
     const where = [...new Set(result.candidates.map((c) => `${warehouseName(c.warehouseId || 'main')}${Number(c.quantity) > 0 ? ` (${c.quantity})` : ''}`))].slice(0, 4).join('، ');
     const name = result.candidates[0]?.name || code;
+    // الموظف «مالوش مخزن» بيطلب من مخزن الطلبات بس (مثلاً بدر) — فالرسالة لازم تقول كده
+    if (opts.sourceName) return `القطعة «${name}» مش موجودة في ${opts.sourceName} (المخزن اللي بتطلب منه) — موجودة في: ${where}. كلّم الإدارة يحوّلوها لـ${opts.sourceName} الأول.`;
     return `القطعة «${name}» مش موجودة في مخزنك — موجودة في: ${where}. اطلبها من «طلب قطع غيار» جوه التذكرة.`;
   }
   if (result.linkedMissing) {

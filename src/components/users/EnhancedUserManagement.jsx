@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { NO_BRANCH, NO_BRANCH_LABEL } from '../../utils/branch';
 import {
   collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query, where, serverTimestamp, onSnapshot, writeBatch, limit
 } from 'firebase/firestore';
@@ -530,8 +531,12 @@ const WARRANTY_PERIODS = [
                       value={editingUser.assignedWarehouseId} 
                       onChange={e=>setEditingUser({...editingUser, assignedWarehouseId:e.target.value})}
                     >
-                       {warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+                       {warehouses.filter(w => w.id !== NO_BRANCH).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+                       <option value={NO_BRANCH}>🚫 {NO_BRANCH_LABEL} — مش تابع لأي فرع</option>
                     </select>
+                    {editingUser.assignedWarehouseId === NO_BRANCH && (
+                      <p className="text-[11px] text-amber-600 mt-1">مش هيشوف مخزون أو مبيعات أي فرع. لو هيضيف قطع غيار فعّل له «مالوش مخزن» عشان يطلبها من مخزن الطلبات.</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">مركز الصيانة (لبوابة المركز)</label>
@@ -698,7 +703,8 @@ const WARRANTY_PERIODS = [
                       className="w-full border p-3 rounded-xl font-bold bg-slate-50 dark:bg-slate-900 outline-none focus:border-teal-500" 
                       value={newUser.assignedWarehouseId} 
                       onChange={e=>setNewUser({...newUser, assignedWarehouseId:e.target.value})}>
-                       {warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+                       {warehouses.filter(w => w.id !== NO_BRANCH).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+                       <option value={NO_BRANCH}>🚫 {NO_BRANCH_LABEL} — مش تابع لأي فرع</option>
                     </select>
                   </div>
                   <div>
@@ -1082,9 +1088,10 @@ const WARRANTY_PERIODS = [
                  onChange={e => setFilterWarehouse(e.target.value)}
                >
                  <option value="all">كل الفروع</option>
-                 {warehouses.map(w => (
+                 {warehouses.filter(w => w.id !== NO_BRANCH).map(w => (
                    <option key={w.id} value={w.id}>{w.name}</option>
                  ))}
+                 <option value={NO_BRANCH}>{NO_BRANCH_LABEL}</option>
                </select>
                <select
                  className="border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
@@ -1108,7 +1115,7 @@ const WARRANTY_PERIODS = [
                      'البريد الإلكتروني': u.email || '-',
                      'الهاتف': u.phone || '-',
                      'الدور الوظيفي': USER_ROLES.find(r => r.key === u.role)?.label || u.role,
-                     'الفرع': warehouses.find(w => w.id === u.assignedWarehouseId)?.name || u.assignedWarehouseId || '-',
+                     'الفرع': u.assignedWarehouseId === NO_BRANCH ? NO_BRANCH_LABEL : (warehouses.find(w => w.id === u.assignedWarehouseId)?.name || u.assignedWarehouseId || '-'),
                      'القسم': u.department || '-',
                      'الوظيفة': u.jobTitle || '-',
                      'تاريخ التعيين': u.hireDate || '-',
@@ -1183,7 +1190,7 @@ const WARRANTY_PERIODS = [
                             </div>
                           </td>
                           <td className="p-5 text-center font-bold text-teal-600 dark:text-teal-400 text-xs">
-                            {warehouses.find(w=>w.id===u.assignedWarehouseId)?.name || 'الرئيسي'}
+                            {u.assignedWarehouseId === NO_BRANCH ? NO_BRANCH_LABEL : (warehouses.find(w=>w.id===u.assignedWarehouseId)?.name || 'الرئيسي')}
                           </td>
                           <td className="p-5 text-center text-slate-600 dark:text-slate-400 text-xs">
                             {u.department || '-'}

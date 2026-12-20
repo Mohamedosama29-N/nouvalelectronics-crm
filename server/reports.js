@@ -20,14 +20,16 @@ const range = (from, to) => {
 function maintenanceSql(isoA, isoB, a, b, wh = '') {
   const whCol = `COALESCE(${J('assignedCenter')}, ${J('warehouseId')}, 'main')`;
   const whSql = wh ? ` AND ${whCol} = ?` : '';
+  // 🛠️ نصيب الضريبة من كل دفعة على التذكرة (ضريبة التذكرة ÷ إجماليها) — الضريبة مش ربح
+  const taxShare = `CASE WHEN json_type(data, '$.taxAmount') IN ('integer', 'real') AND json_type(data, '$.grandTotal') IN ('integer', 'real') AND ${J('grandTotal')} > 0 AND ${J('taxAmount')} > 0 THEN MIN(1.0, CAST(${J('taxAmount')} AS REAL) / ${J('grandTotal')}) ELSE 0 END`;
   return {
-    sql: `SELECT wh, TOTAL(amount) AS maintenance, COUNT(*) AS payments FROM (
-            SELECT ${whCol} AS wh, CASE WHEN json_type(p.value, '$.amount') IN ('integer', 'real') AND ABS(json_extract(p.value, '$.amount')) < 1e9 THEN json_extract(p.value, '$.amount') ELSE 0 END AS amount
+    sql: `SELECT wh, TOTAL(amount) AS maintenance, TOTAL(amount * share) AS tax, COUNT(*) AS payments FROM (
+            SELECT ${whCol} AS wh, ${taxShare} AS share, CASE WHEN json_type(p.value, '$.amount') IN ('integer', 'real') AND ABS(json_extract(p.value, '$.amount')) < 1e9 THEN json_extract(p.value, '$.amount') ELSE 0 END AS amount
               FROM docs, json_each(docs.data, '$.paymentHistory') AS p
               WHERE docs.parent = 'tickets' AND COALESCE(${J('isDeleted')}, 0) = 0
                 AND json_extract(p.value, '$.date') >= ? AND json_extract(p.value, '$.date') < ?${whSql}
             UNION ALL
-            SELECT ${whCol} AS wh, ${J('totalPaid')} AS amount FROM docs
+            SELECT ${whCol} AS wh, ${taxShare} AS share, ${J('totalPaid')} AS amount FROM docs
               WHERE parent = 'tickets' AND COALESCE(${J('isDeleted')}, 0) = 0 AND json_array_length(COALESCE(json_extract(data, '$.paymentHistory'), '[]')) = 0
                 AND json_type(data, '$.totalPaid') IN ('integer', 'real') AND ${J('totalPaid')} > 0 AND ${J('totalPaid')} < 1e9 AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?${whSql}
           ) GROUP BY wh`,
@@ -39,7 +41,7 @@ export async function maintenanceRevenue(c, { from, to, warehouseId = '' } = {})
   const r = range(from, to); const [a, b] = r;
   const q = maintenanceSql(new Date(r.ms[0]).toISOString(), new Date(r.ms[1]).toISOString(), a, b, warehouseId);
   const { rows } = await c.execute(q.sql, q.args);
-  return { rows, total: rows.reduce((t, x) => t + (Number(x.maintenance) || 0), 0) };
+  return { rows, total: rows.reduce((t, x) => t + (Number(x.maintenance) || 0), 0), tax: Math.round(rows.reduce((t, x) => t + (Number(x.tax) || 0), 0) * 100) / 100 };
 }
 
 /** مبيعات + تكلفة + مصروفات + صافي ربح لكل فرع (31 و33) */
@@ -47,7 +49,7 @@ export async function branchReport(c, { from, to } = {}) {
   const r0 = range(from, to); const [a, b] = r0;
   const mq = maintenanceSql(new Date(r0.ms[0]).toISOString(), new Date(r0.ms[1]).toISOString(), a, b);
   const [sales, cogs, exp, tick, maint] = await c.batch([
-    { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh, COUNT(*) AS invoices, TOTAL(COALESCE(${J('finalTotal')}, ${J('total')}, 0)) AS revenue, TOTAL(${num('remaining')}) AS unpaid
+    { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh, COUNT(*) AS invoices, TOTAL(COALESCE(${J('finalTotal')}, ${J('total')}, 0)) AS revenue, TOTAL(${num('remaining')}) AS unpaid, TOTAL(${num('taxAmount')}) AS tax
             FROM docs WHERE parent = 'transactions' AND ${J('type')} = 'sell' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ? GROUP BY wh`, args: [a, b] },
     { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh,
               TOTAL(CASE WHEN json_extract(i.value, '$.isService') = 1 OR json_extract(i.value, '$.underWarranty') = 1 THEN 0 ELSE COALESCE(CAST(json_extract(i.value, '$.cost') AS REAL), 0) * COALESCE(CAST(json_extract(i.value, '$.quantity') AS REAL), 1) END) AS cost,
@@ -58,14 +60,18 @@ export async function branchReport(c, { from, to } = {}) {
     mq,
   ]);
   const out = {};
-  const row = (wh) => (out[wh] ||= { warehouseId: wh, invoices: 0, revenue: 0, unpaid: 0, cost: 0, missingCost: 0, expenses: 0, tickets: 0, maintenance: 0 });
-  sales.rows.forEach((r) => Object.assign(row(r.wh), { invoices: r.invoices, revenue: r.revenue, unpaid: r.unpaid }));
+  const row = (wh) => (out[wh] ||= { warehouseId: wh, invoices: 0, revenue: 0, unpaid: 0, tax: 0, cost: 0, missingCost: 0, expenses: 0, tickets: 0, maintenance: 0 });
+  sales.rows.forEach((r) => Object.assign(row(r.wh), { invoices: r.invoices, revenue: r.revenue, unpaid: r.unpaid, tax: r.tax || 0 }));
   cogs.rows.forEach((r) => Object.assign(row(r.wh), { cost: r.cost, missingCost: r.missingCost }));
   exp.rows.forEach((r) => { row(r.wh).expenses = r.expenses; });
   tick.rows.forEach((r) => { row(r.wh).tickets = r.tickets; });
   // 🛠️ فلوس الصيانة اللي اتقبضت على التذاكر مكانتش داخلة في ربح الفرع خالص
-  maint.rows.forEach((r) => { row(r.wh).maintenance = r.maintenance; });
-  return Object.values(out).map((r) => ({ ...r, gross: r.revenue + r.maintenance - r.cost, net: r.revenue + r.maintenance - r.cost - r.expenses }));
+  maint.rows.forEach((r) => { row(r.wh).maintenance = r.maintenance; row(r.wh).maintTax = Math.round((Number(r.tax) || 0) * 100) / 100; });
+  // 🛠️ الضريبة المحصّلة مش ربح (بتتورّد للضرايب) — كانت داخلة في مجمل وصافي ربح الفرع
+  return Object.values(out).map((r) => {
+    const mt = r.maintTax || 0;
+    return { ...r, maintTax: mt, tax: r.tax + mt, salesTax: r.tax, gross: r.revenue - r.tax + r.maintenance - mt - r.cost, net: r.revenue - r.tax + r.maintenance - mt - r.cost - r.expenses };
+  });
 }
 
 /** الأصناف الراكدة: عليها رصيد ومااتباعتش من N يوم (21) */

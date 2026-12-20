@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query, where, serverTimestamp, writeBatch, limit, runTransaction
+  collection, addDoc, getDocs, doc, updateDoc, deleteDoc, query, where, serverTimestamp, writeBatch, runTransaction
 } from 'firebase/firestore';
 import { txAmount } from '../../utils/money';
 import {
@@ -23,6 +23,7 @@ import { logUserActivity } from '../../utils/activityLog';
 import { showConfirm, showError, showInfo, showSuccess } from '../../utils/alerts';
 import { formatDate } from '../../utils/format';
 import { getRoleColor, getRoleIcon } from '../../utils/roleHelpers';
+import { getInventoryBySerial } from '../../utils/inventorySearch';
 
 export function EnhancedWarehouseManager({ warehouses, appUser, setGlobalLoading }) {
    const [name, setName] = useState('');
@@ -225,7 +226,7 @@ let merged = 0;
 for (const item of itemsToTransfer) {
   const itemRef = doc(db, 'inventory', item.id);
   if (item.warehouseId === transferData.toWarehouse) continue;
-  const destSnap = await getDocs(query(collection(db, 'inventory'), where('serialNumber', '==', item.serialNumber), where('warehouseId', '==', transferData.toWarehouse), limit(5)));
+  const destSnap = await getInventoryBySerial(item.serialNumber, [['warehouseId', '==', transferData.toWarehouse]]);
   const dest = destSnap.docs.find((d) => d.data().isDeleted !== true && d.id !== item.id);
   await runTransaction(db, async (tx) => {
     const src = await tx.get(itemRef);

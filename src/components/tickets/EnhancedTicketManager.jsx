@@ -51,7 +51,9 @@ import { resolveProductCode } from '../../utils/productCodeLookup';
 import { searchInventory } from '../../utils/inventorySearch';
 import { ticketDue, ticketRemaining } from '../../utils/ticketTotals';
 import { TicketCharges } from './TicketCharges';
-import { createPartsRequest, mustRequestParts } from '../../utils/partsRequest';
+import { cancelOpenPartsRequests, createPartsRequest, mustRequestParts } from '../../utils/partsRequest';
+import { getPartsSourceName, getPartsSourceWarehouse } from '../../utils/branch';
+
 import { PartsHoldBadge, PartsHoldBanner } from './PartsHoldBadge';
 import { TicketAIPanel } from '../ai/TicketAIPanel';
 import { TicketIntakeAssist } from '../ai/TicketIntakeAssist';
@@ -431,7 +433,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       const seeAllStock = appUser.role === 'admin' || appUser.role === 'main_warehouse_manager';
       // 🛠️ نفس بحث نقطة البيع: سيريال مطابق + أي جزء من الاسم/السيريال (utils/inventorySearch)
       // 📦 الموظف اللي مالوش مخزن بيدوّر في المخزن الرئيسي (اللي هيطلب منه)
-      const searchWh = mustRequestParts(appUser) ? 'main' : (seeAllStock ? '' : (appUser.assignedWarehouseId || 'main'));
+      const searchWh = mustRequestParts(appUser) ? getPartsSourceWarehouse() : (seeAllStock ? '' : (appUser.assignedWarehouseId || 'main'));
       const { items } = await searchInventory(sparePartSearch, { warehouseId: searchWh, max: 30 });
       setSparePartResults(items);
       if (!items.length) showInfo('مفيش قطعة بالاسم/الكود ده في المخزن' + (seeAllStock ? '' : ' بتاعك'));
@@ -510,7 +512,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
   const whName = (id) => (typeof warehouseMap?.[id] === 'string' ? warehouseMap[id] : warehouseMap?.[id]?.name) || (id === 'main' ? 'المخزن الرئيسي' : id);
   // لو الكود ينطبق على أكتر من صنف: نعرض المرشحين في نتايج بحث قطع الغيار عشان الموظف يختار بضغطة
   const showLinkCandidates = (res, code) => {
-    showInfo(describeMatchResult(res, code, whName));
+    showInfo(describeMatchResult(res, code, whName, mustRequestParts(appUser) ? { sourceName: getPartsSourceName() } : {}));
     if ((res.status === 'ambiguous' || res.status === 'unique') && res.candidates?.length) {
       setSparePartSearch(String(code));
       setSparePartResults(res.candidates);
@@ -527,7 +529,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       // دلوقتي نفس قاعدة البحث اليدوي: الفرع من مخزنه بس، والأدمن/المخزن الرئيسي من أي مخزن
       const seeAllStock = appUser?.role === 'admin' || appUser?.role === 'main_warehouse_manager';
       const requestOnly = mustRequestParts(appUser);
-      const res = await resolveProductCode(productCode, requestOnly ? 'main' : (appUser?.assignedWarehouseId || 'main'), { ownOnly: !seeAllStock, linkedSerial });
+      const res = await resolveProductCode(productCode, requestOnly ? getPartsSourceWarehouse() : (appUser?.assignedWarehouseId || 'main'), { ownOnly: !seeAllStock, linkedSerial });
       if (!res.item) return res;
       const d = res.item;
       // 🛠️ "unique" = الكود جزء من اسم صنف واحد بس — ده تخمين، فمبقاش بيتربط لوحده:
@@ -592,7 +594,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
       showError('القطعة دي مضافة بالفعل');
       return;
     }
-    if (mustRequestParts(appUser) && !newTicketSpareParts.length) showInfo('📦 مالكش مخزن: القطع دي هتتطلب من المخزن الرئيسي لما تحفظ التذكرة، والتذكرة هتبان متوقفة على القطع لحد الموافقة.');
+    if (mustRequestParts(appUser) && !newTicketSpareParts.length) showInfo(`📦 مالكش مخزن: القطع دي هتتطلب من ${getPartsSourceName()} لما تحفظ التذكرة، والتذكرة هتبان متوقفة على القطع لحد الموافقة.`);
     setNewTicketSpareParts(prev => [...prev, {
       id: item.id,
       serialNumber: item.serialNumber,
@@ -1370,7 +1372,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
       // 📦 التذكرة متوقفة على قطع غيار من المخزن الرئيسي → تنبيه قبل ما تتحرك لقدام
       if (current.partsHold?.status === 'waiting') {
         setGlobalLoading(false);
-        const go = await showConfirm('التذكرة متوقفة على قطع الغيار', 'لسه مستنيين المخزن الرئيسي يوافق على طلب القطع. تغيّر الحالة برضه؟');
+        const go = await showConfirm('التذكرة متوقفة على قطع الغيار', `لسه مستنيين ${getPartsSourceName()} يوافق على طلب القطع. تغيّر الحالة برضه؟`);
         if (!go) return;
         setGlobalLoading(true);
       }
@@ -1512,7 +1514,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
     if (mustRequestParts(appUser) && part?.id && !String(part.id).startsWith('manual-')) {
       const t = tickets.find((x) => x.id === ticketId) || (fullTicketView?.id === ticketId ? fullTicketView : null) || editingTicket;
       const ok = opts.skipConfirm || await showConfirm('طلب قطعة غيار',
-        `مالكش مخزن، فـ«${part.name}» هتتطلب من المخزن الرئيسي.\nالتذكرة هتبان «متوقفة على قطع الغيار» لحد ما المخزن يوافق، وبعدها القطعة تتضاف عليها لوحدها.\n\nأبعت الطلب؟`);
+        `مالكش مخزن، فـ«${part.name}» هتتطلب من ${getPartsSourceName()}.\nالتذكرة هتبان «متوقفة على قطع الغيار» لحد ما المخزن يوافق، وبعدها القطعة تتضاف عليها لوحدها.\n\nأبعت الطلب؟`);
       if (!ok) return false;
       setGlobalLoading(true);
       try {
@@ -1724,8 +1726,11 @@ const loadTickets = useCallback(async (targetPage = 1) => {
         ids.forEach(id => batch.delete(doc(db, 'tickets', id)));
         await batch.commit();
       }
+      // 🛠️ طلبات القطع المفتوحة للتذاكر المحذوفة كانت بتفضل معلّقة في التحويلات المخزنية
+      let cancelledReqs = 0;
+      try { cancelledReqs = await cancelOpenPartsRequests({ ticketIds: items, reason: 'التذكرة اتمسحت', user: appUser }); } catch (e) { console.error('cancel parts requests', e); }
       
-      showSuccess(`تم حذف ${items.length} تذكرة${returnedParts ? ` ورجعت ${returnedParts} قطعة للمخزن` : ''}`);
+      showSuccess(`تم حذف ${items.length} تذكرة${returnedParts ? ` ورجعت ${returnedParts} قطعة للمخزن` : ''}${cancelledReqs ? ` واتلغى ${cancelledReqs} طلب قطع غيار` : ''}`);
       setSelectedItems(new Set());
       setShowBulkDeleteModal(false);
       setBulkDeleteConfirm('');

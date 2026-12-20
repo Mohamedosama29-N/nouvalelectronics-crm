@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  onSnapshot, collection, addDoc, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, writeBatch
+  onSnapshot, collection, addDoc, getDocs, getDocsFromCache, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, writeBatch
 } from 'firebase/firestore';
 import { computeInvoiceTotals } from '../../utils/money';
-import { HELD_INVOICE_LABELS, holdInvoiceForParts, mustRequestParts } from '../../utils/partsRequest';
+import { HELD_INVOICE_LABELS, cancelHeldInvoice, holdInvoiceForParts, mustRequestParts } from '../../utils/partsRequest';
+import { getPartsSourceName, getPartsSourceWarehouse } from '../../utils/branch';
+import { getInventoryBySerial, searchInventory } from '../../utils/inventorySearch';
 import {
   Receipt,
   Search,
@@ -286,6 +288,22 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
   // ==========================================================================
   // 🔍 البحث عن المنتج وإضافته للسلة مع دعم الضمان
   // ==========================================================================
+  // 📴 نسخة من مخزون فرعك على الجهاز للبيع من غير نت (بتتحدّث كل ما نقطة البيع تتفتح والنت شغال)
+  const posWarehouse = mustRequestParts(appUser) ? getPartsSourceWarehouse() : (appUser?.assignedWarehouseId || 'main');
+  const offlineStockQuery = useMemo(() => query(collection(db, 'inventory'), where('warehouseId', '==', posWarehouse), where('isDeleted', '==', false)), [posWarehouse]);
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const t = setTimeout(() => { getDocs(offlineStockQuery).catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
+  }, [offlineStockQuery]);
+  const offlineStockLookup = async (term) => {
+    let cached;
+    try { cached = await getDocsFromCache(offlineStockQuery); } catch { return null; }
+    const v = String(term).trim().toLowerCase();
+    const docs = cached.docs.filter((d) => String(d.data().serialNumber ?? '').trim().toLowerCase() === v && (Number(d.data().quantity) || 0) > 0);
+    return { docs, empty: docs.length === 0 };
+  };
+
   const handleSearch = async (e, overrideTerm) => {
     e?.preventDefault?.();
     const rawTerm = typeof overrideTerm === 'string' ? overrideTerm : search;
@@ -295,26 +313,31 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
     setGlobalLoading(true);
 
     try {
-      const searchTerm = rawTerm.trim().toLowerCase();
-
-      // ✅ البحث في المخزون
-      const q = query(
-        collection(db, 'inventory'),
-        where('serialNumber', '==', searchTerm),
-        where('isDeleted', '==', false),
-        where('quantity', '>', 0)
-      );
-
-      const snap = await getDocs(q);
+      // 🛠️ FIX (اتكشف في الاختبار الشامل): البحث كان بيحوّل الكود لحروف صغيرة ويدوّر عليه بمطابقة تامة،
+      // فأي سيريال فيه حروف كبيرة (AC-77، 4403A…) كان بيطلع «الباركود غير صحيح» رغم إنه موجود.
+      // دلوقتي بندوّر بالكود زي ما اتكتب + صغير + كبير ونجمّع النتايج.
+      const typed = rawTerm.trim();
+      let snap;
+      try {
+        snap = await getInventoryBySerial(typed, [['isDeleted', '==', false], ['quantity', '>', 0]]);
+      } catch (netErr) {
+        // 📴 من غير نت: البحث كان بيفشل على طول («مشكلة في الاتصال»). دلوقتي بندوّر في نسخة مخزن الفرع
+        // المحفوظة على الجهاز (بتتحمّل أول ما نقطة البيع تتفتح والنت شغال)، والبيع بيتحفظ ويتبعت لما النت يرجع.
+        if (netErr?.code !== 'unavailable') throw netErr;
+        const local = await offlineStockLookup(typed);
+        if (!local) throw netErr;
+        snap = local;
+        showInfo('📴 من غير نت: الصنف من نسخة المخزن المحفوظة على الجهاز — الكمية ممكن تكون اتغيّرت');
+      }
 
       // 🛠️ الصنف بنختاره من مخزن البائع بس (كان بياخد أول نتيجة من أي فرع، فممكن البيع
       // يخصم من مخزن فرع تاني وهو مسجّل على فرع البائع)
       // 📦 الموظف اللي «مالوش مخزن»: الصنف بيتطلب من المخزن الرئيسي (مش بيتسحب مباشرة)
       const requestOnly = mustRequestParts(appUser);
-      const myWarehouse = requestOnly ? 'main' : (appUser?.assignedWarehouseId || 'main');
+      const myWarehouse = requestOnly ? getPartsSourceWarehouse() : (appUser?.assignedWarehouseId || 'main');
       const ownDoc = snap.docs.find(d => d.data().warehouseId === myWarehouse);
       if (!snap.empty && !ownDoc) {
-        showError(requestOnly ? "❌ الصنف ده مش متوفر في المخزن الرئيسي" : "❌ الصنف ده مش متوفر في مخزنك (موجود في مخزن تاني)");
+        showError(requestOnly ? `❌ الصنف ده مش متوفر في ${getPartsSourceName()}` : "❌ الصنف ده مش متوفر في مخزنك (موجود في مخزن تاني)");
         setGlobalLoading(false);
         return;
       }
@@ -332,12 +355,12 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
 
         const showQty = !requestOnly || appUser?.permissions?.viewSourceStock === true;
         if (qtyRequested > availableQty) {
-          showError(showQty ? `❌ الكمية المطلوبة (${qtyRequested}) أكبر من المتاح (${availableQty})` : '❌ الكمية المطلوبة مش متاحة في المخزن الرئيسي');
+          showError(showQty ? `❌ الكمية المطلوبة (${qtyRequested}) أكبر من المتاح (${availableQty})` : `❌ الكمية المطلوبة مش متاحة في ${getPartsSourceName()}`);
           setGlobalLoading(false);
           return;
         }
         if (requestOnly && !cart.some(i => i.id === item.id)) {
-          showInfo('📦 مالكش مخزن: القطعة دي هتتطلب من المخزن الرئيسي، والفاتورة هتتعلّق لحد ما يوافق.');
+          showInfo(`📦 مالكش مخزن: القطعة دي هتتطلب من ${getPartsSourceName()}، والفاتورة هتتعلّق لحد ما يوافق.`);
         }
 
         const existingIndex = cart.findIndex(i => i.id === item.id);
@@ -346,7 +369,7 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
           // ✅ تحديث الكمية مع الحفاظ على حالة الضمان
           const newQty = cart[existingIndex].quantity + qtyRequested;
           if (newQty > availableQty) {
-            showError(showQty ? `❌ تم تجاوز الحد المتاح في المخزن (${availableQty})` : '❌ الكمية دي مش متاحة في المخزن الرئيسي');
+            showError(showQty ? `❌ تم تجاوز الحد المتاح في المخزن (${availableQty})` : `❌ الكمية دي مش متاحة في ${getPartsSourceName()}`);
             setGlobalLoading(false);
             return;
           }
@@ -371,7 +394,18 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
         setSearch('');
         setFoundItem(null);
       } else {
-        showError("❌ الباركود غير صحيح أو الكمية غير متوفرة");
+        // 🆕 مفيش كود مطابق بالظبط → ندوّر بالاسم/جزء من الكود في مخزنك بدل رسالة «غير صحيح» على طول
+        let hits = [];
+        try { hits = (await searchInventory(typed, { warehouseId: myWarehouse, max: 8 })).items.filter((x) => (Number(x.quantity) || 0) > 0); } catch { /* */ }
+        if (hits.length === 1 && hits[0].serialNumber && String(hits[0].serialNumber) !== typed && !overrideTerm) {
+          setGlobalLoading(false);
+          return handleSearch(null, String(hits[0].serialNumber));
+        }
+        if (hits.length > 1) {
+          showError(`مفيش كود «${typed}» بالظبط. أقرب أصناف في مخزنك:\n${hits.map((x) => `• ${x.name} — ${x.serialNumber}`).join('\n')}\nاكتب الكود كامل.`);
+        } else {
+          showError("❌ الباركود غير صحيح أو الكمية غير متوفرة");
+        }
         setFoundItem(null);
       }
     } catch (err) {
@@ -497,9 +531,15 @@ export function POSManager({ appUser, systemSettings, setGlobalLoading, prefillF
     showInfo('الفاتورة المعلّقة اتحمّلت — راجعها ودوس إتمام البيع');
   };
   const cancelHeld = async (h) => {
-    const ok = await showConfirm('إلغاء الفاتورة المعلّقة', h.status === 'waiting_parts' ? 'الفاتورة هتتلغي، بس طلب القطع اللي اتبعت للمخزن الرئيسي محتاج يترفض من هناك. متابعة؟' : 'الفاتورة المعلّقة هتتلغي. متابعة؟');
+    const ok = await showConfirm('إلغاء الفاتورة المعلّقة', h.status === 'waiting_parts'
+      ? 'الفاتورة هتتلغي، وطلب القطع اللي لسه مستني في التحويلات هيتلغي معاها تلقائي. متابعة؟'
+      : h.status === 'ready' ? 'الفاتورة هتتلغي، والقطع اللي اتصرفت لها هترجع لمخزنها. متابعة؟' : 'الفاتورة المعلّقة هتتلغي. متابعة؟');
     if (!ok) return;
-    try { await updateDoc(doc(db, 'heldInvoices', h.id), { status: 'cancelled', cancelledAt: serverTimestamp() }); } catch (e) { showError(e.message); }
+    try {
+      const r = await cancelHeldInvoice(h, appUser);
+      showSuccess(`الفاتورة المعلّقة اتلغت${r.returned ? ` ورجعت ${r.returned} قطعة للمخزن` : ''}${r.cancelled ? ` واتلغى ${r.cancelled} طلب قطع` : ''}`);
+      if (heldId === h.id) { setHeldId(null); setCart([]); }
+    } catch (e) { showError(e.message); }
   };
 
 const handleCheckout = async () => {
@@ -515,7 +555,7 @@ const handleCheckout = async () => {
     if (needParts.length) {
       const ok = await showConfirm(
         'الفاتورة هتتعلّق على قطع الغيار',
-        `مالكش مخزن، فالقطع دي لازم تتطلب من المخزن الرئيسي الأول:\n${needParts.map((l) => `• ${l.name} × ${l.quantity}`).join('\n')}\n\nهنحفظ الفاتورة «معلّقة» ونبعت طلب التحويل. لما المخزن الرئيسي يوافق، هتلاقيها في «الفواتير المعلّقة» جاهزة للتكملة.`
+        `مالكش مخزن، فالقطع دي لازم تتطلب من ${getPartsSourceName()} الأول:\n${needParts.map((l) => `• ${l.name} × ${l.quantity}`).join('\n')}\n\nهنحفظ الفاتورة «معلّقة» ونبعت طلب التحويل. لما ${getPartsSourceName()} يوافق، هتلاقيها في «الفواتير المعلّقة» جاهزة للتكملة.`
       );
       if (!ok) return;
       setGlobalLoading(true);
@@ -1074,11 +1114,11 @@ const handleCheckout = async () => {
         <div className="space-y-6">
 
           {/* ===== شريط البحث ===== */}
-          <form onSubmit={handleSearch} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex gap-3">
-            <div className="flex-1 flex items-center bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 focus-within:border-teal-500 transition-colors">
+          <form onSubmit={handleSearch} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-wrap sm:flex-nowrap gap-3">
+            <div className="basis-full sm:basis-auto flex-1 min-w-0 flex items-center bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-700 focus-within:border-teal-500 transition-colors">
               <Search className="mr-4 text-slate-400 shrink-0" size={20}/>
               <input 
-                className="flex-1 border-none bg-transparent p-3.5 outline-none text-lg font-mono tracking-wide text-slate-700 dark:text-slate-300 placeholder-slate-300 dark:placeholder-slate-600" 
+                className="flex-1 min-w-0 border-none bg-transparent p-3.5 outline-none text-lg font-mono tracking-wide text-slate-700 dark:text-slate-300 placeholder-slate-300 dark:placeholder-slate-600" 
                 placeholder="مرر الباركود أو اكتب رقم المنتج..." 
                 value={search} 
                 onChange={e => setSearch(e.target.value)} 
@@ -1102,7 +1142,7 @@ const handleCheckout = async () => {
             </button>
             <button 
               type="submit" 
-              className="bg-teal-600 text-white px-6 rounded-xl font-bold text-sm shadow-sm hover:bg-teal-700 transition-colors flex items-center gap-2"
+              className="flex-1 sm:flex-none justify-center py-3 sm:py-0 bg-teal-600 text-white px-6 rounded-xl font-bold text-sm shadow-sm hover:bg-teal-700 transition-colors flex items-center gap-2"
             >
               <Search size={18}/> إضافة
             </button>

@@ -3,7 +3,6 @@ import { getAuth } from 'firebase/auth';
 import {
   collection, doc, enablePersistentCacheIndexAutoCreation, getFirestore, getPersistentCacheIndexManager, initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 } from 'firebase/firestore';
-import { getMessaging } from 'firebase/messaging';
 import { getFunctions } from 'firebase/functions';
 
 // 🛠️ FIX (أمان): كانت القيم الافتراضية (fallback) لمفاتيح Firebase مكتوبة
@@ -78,12 +77,16 @@ export const db = makeDb();
 // httpsCallable يوصل للفنكشن الصح.
 export const functions = getFunctions(app, 'europe-west1');
 
-export let messaging;
-try {
-  messaging = getMessaging(app);
-} catch (error) {
-  console.warn('Firebase Messaging not available:', error);
-}
+// 📦 الإشعارات (FCM) بتتحمّل عند أول استخدام بس (بعد الدخول) — كانت جزء من الملف الأساسي وبتبطّأ أول فتح
+let messagingPromise = null;
+export const getMessagingLazy = () => {
+  if (!messagingPromise) {
+    messagingPromise = import('firebase/messaging')
+      .then(async (m) => ((await m.isSupported?.().catch(() => false)) === false ? null : m.getMessaging(app)))
+      .catch((error) => { console.warn('Firebase Messaging not available:', error); return null; });
+  }
+  return messagingPromise;
+};
 
 export const getCollRef = (collName) => collection(db, collName);
 

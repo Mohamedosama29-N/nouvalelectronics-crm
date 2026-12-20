@@ -3,7 +3,9 @@
 import { DbError, readDoc, topColl } from './dbCore.js';
 
 // صفحات عامة من غير دخول (تقييم العميل، الحجز أونلاين)
-const PUBLIC_GET = [/^publicConfig\/booking$/, /^ticketRatings\/[a-f0-9]{16,64}$/];
+// 🛠️ ticketTracking/<token>: صفحة «تابع تذكرتك» للعميل — كانت مرفوضة على Turso (اللينك اللي بيتبعت للعميل مكانش بيفتح خالص).
+// المستند ده فيه الحالة بس (من غير تليفون/عنوان/ملاحظات) والتوكن عشوائي طويل.
+const PUBLIC_GET = [/^publicConfig\/booking$/, /^ticketRatings\/[a-f0-9]{16,64}$/, /^ticketTracking\/[A-Za-z0-9_-]{16,64}$/];
 const RATING_FIELDS = new Set(['rated', 'ratings', 'repurchase', 'comment', 'ratedAt']);
 
 export const isPublicGet = (path) => PUBLIC_GET.some((r) => r.test(path));
@@ -42,6 +44,20 @@ const DELETE_PERMS = {
 };
 const LOCKED_TX_FIELDS = ['finalTotal', 'total', 'subtotal', 'items', 'discount', 'discountAmount', 'taxAmount', 'type', 'timestamp', 'invoiceNumber', 'warehouseId', 'operator', 'installAmount', 'servicesAmount'];
 const BULK_PERMS = { inventory: 'bulkDeleteInventory', customers: 'bulkDeleteCustomers', tickets: 'bulkDeleteTickets', employees: 'bulkDeleteUsers' };
+
+// 📦 طلبات قطع الغيار (purpose = ticket | invoice): مين يوافق/يرفض/يلغي — نفس canApprovePartsRequest في src/utils/partsRequest.js
+const isPartsReq = (d) => d && (d.purpose === 'ticket' || d.purpose === 'invoice');
+export function canApprovePartsReq(emp, req) {
+  if (!emp || !req) return false;
+  if (emp.role === 'admin') return true;
+  const p = emp.permissions || {};
+  if (p.requestPartsOnly === true) return false;
+  const from = req.fromWarehouseId || 'main';
+  if (from === 'main' && emp.role === 'main_warehouse_manager') return true;
+  if ((emp.assignedWarehouseId || 'main') !== from) return false;
+  return ['main_warehouse_manager', 'warehouse_manager'].includes(emp.role) || p.approveTransfer === true;
+}
+const PARTS_REQ_LOCKED = ['items', 'fromWarehouseId', 'requestedQty', 'purpose', 'ticketId', 'heldInvoiceId', 'toWarehouseId', 'requestedById', 'serialNumber'];
 
 /** emp = مستند الموظف الحالي من الداتا بيز (مش من المتصفح) */
 export function makeAuthorizer(emp) {
@@ -90,6 +106,26 @@ export function makeAuthorizer(emp) {
       if (coll === 'transactions' && segs.length === 2 && !admin && !isCreate && w.type !== 'delete') {
         if (w.type === 'set' && !w.merge) deny('مش مسموح تعديل فاتورة متسجلة');
         if (keysOf(w).some((k) => LOCKED_TX_FIELDS.includes(k))) deny('مش مسموح تعديل إجمالي أو أصناف فاتورة متسجلة');
+      }
+      // 🛡️ طلبات قطع الغيار: الموافقة/الرفض لمسؤول المخزن اللي الطلب خارج منه (أو الأدمن) بس — على السيرفر،
+      // مش بس إخفاء زرار في الشاشة. الإلغاء: صاحب الطلب أو المسؤول أو اللي بيمسح التذاكر.
+      if (coll === 'transfers' && segs.length === 2 && !admin) {
+        const cur = before(w.path);
+        if (isCreate && isPartsReq(w.data) && (w.data.status || 'pending') !== 'pending') deny('طلب القطع لازم يبدأ «قيد الانتظار»');
+        if (!isCreate && isPartsReq(cur)) {
+          if (w.type === 'delete' || (w.type === 'set' && !w.merge)) deny('مش مسموح تمسح أو تستبدل طلب قطع غيار');
+          const keys = keysOf(w);
+          if (keys.some((k) => PARTS_REQ_LOCKED.includes(k))) deny('مش مسموح تغيّر أصناف أو مصدر طلب القطع');
+          const next = w.data?.status;
+          if (next !== undefined && next !== cur.status) {
+            if (next === 'cancelled') {
+              const mayCancel = cur.requestedById === emp.id || canApprovePartsReq(emp, cur) || can('deleteTicket', 'bulkDeleteTickets');
+              if (!mayCancel) deny('مش مسموح تلغي طلب قطع غيار مش بتاعك');
+            } else if (!canApprovePartsReq(emp, cur)) {
+              deny('الموافقة على طلبات القطع لمسؤول المخزن اللي الطلب خارج منه بس');
+            }
+          }
+        }
       }
       if (isCreate && coll === 'transactions' && (!w.data?.type || w.data.type === 'sell') && blocked('makeSale')) deny('مش عندك صلاحية إجراء بيع');
       if (isCreate && coll === 'tickets' && blocked('addTicket')) deny('مش عندك صلاحية إضافة تذكرة');

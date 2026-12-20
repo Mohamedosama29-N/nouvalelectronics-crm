@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { InstallAppButton } from './components/common/InstallAppButton';
+import { NO_BRANCH, NO_BRANCH_LABEL, setPartsSourceWarehouse } from './utils/branch';
 
 import {
   collection, getDoc, doc, onSnapshot
@@ -162,7 +163,7 @@ useEffect(() => {
   });
   
   const [warehouses, setWarehouses] = useState([{id: 'main', name: 'المخزن الرئيسي'}]);
-  const [warehouseMap, setWarehouseMap] = useState({'main': 'المخزن الرئيسي'});
+  const [warehouseMap, setWarehouseMap] = useState({'main': 'المخزن الرئيسي', [NO_BRANCH]: NO_BRANCH_LABEL});
   const [systemSettings, setSystemSettings] = useState({ 
     systemName: 'نوڤال ERP', 
     storeName: 'نوڤال للإلكترونيات', 
@@ -423,6 +424,12 @@ useEffect(() => {
   // 🔑 حارس التصدير حسب صلاحية الموظف الحالي
   useEffect(() => { setExportGuard(() => hasPerm(appUser, 'exportData')); }, [appUser]);
 
+  // 📦 مخزن طلبات قطع الغيار (إعداد عام) — بيتقري بشكل متزامن من utils/branch
+  useEffect(() => {
+    const id = systemSettings?.partsRequestWarehouseId || 'main';
+    setPartsSourceWarehouse(id, warehouseMap?.[id] || '');
+  }, [systemSettings?.partsRequestWarehouseId, warehouseMap]);
+
   useEffect(() => {
     if (!appUser || !fbReady || firebaseError) return;
 
@@ -444,10 +451,13 @@ useEffect(() => {
          // 🛠️ FIX: بعض مستندات المخازن القديمة كان اسمها متخزن جوه
          // managers.name بدل حقل name مباشر - فكانت بتظهر فاضية في كل
          // مكان (الهيدر، طلبات التحويل، قايمة تعيين الموظفين، التصدير).
+         // 🛠️ FIX: لو فيه مستند فعلي اسمه main (بيتعمل لما حد يعدّل بيانات المخزن الرئيسي)
+         // كان بيتضاف تاني جنب الافتراضي → اختيار مكرر في كل قوايم المخازن وتحذيرات React.
+         if (d.id === 'main') { whs[0] = { ...whs[0], ...data, id: 'main', name: data.name || whs[0].name }; return; }
          whs.push({ id: d.id, ...data, name: data.name || data.managers?.name || `فرع (${d.id.slice(0, 6)})` });
        });
        setWarehouses(whs);
-       const m = {}; 
+       const m = { [NO_BRANCH]: NO_BRANCH_LABEL };
        whs.forEach(w => m[w.id] = w.name); 
        setWarehouseMap(m);
     }, (error) => {
@@ -705,7 +715,9 @@ useEffect(() => {
                // 📊 تقارير بتتحسب على السيرفر (Turso بس)
                ...(DB_IS_TURSO ? [{ id: 'extras', label: 'تقارير الفروع والعمولات والضمان', icon: History, permission: null }] : [])
              ].map(item => {
-                if (item.permission && !appUser.permissions?.[item.permission] && appUser.role !== 'admin') {
+                // 📦 الموظف «مالوش مخزن» بيشوف التحويلات (طلباته بس) عشان يتابعها ويبعت تذكير أو يلغي
+                const partsRequester = item.id === 'transfers' && appUser.permissions?.requestPartsOnly === true;
+                if (item.permission && !appUser.permissions?.[item.permission] && appUser.role !== 'admin' && !partsRequester) {
                     return null;
                 }
                 return (
@@ -892,7 +904,7 @@ useEffect(() => {
           {/* Header */}
           <header className="h-16 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between px-6 sticky top-0 z-10 print:hidden shadow-sm">
             <div className="flex items-center gap-3">
-              <button onClick={() => setIsMobileOpen(true)} className="lg:hidden p-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md">
+              <button aria-label="فتح القائمة" onClick={() => setIsMobileOpen(true)} className="lg:hidden p-2 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md">
                 <Menu size={20}/>
               </button>
               <h2 className="font-bold text-slate-800 dark:text-white text-sm hidden sm:block">
@@ -971,7 +983,7 @@ useEffect(() => {
                   <InventoryManager appUser={appUser} warehouses={warehouses} notify={notify} setGlobalLoading={setGlobalLoading} warehouseMap={warehouseMap} />
                 }
                 
-                {currentView === 'transfers' && appUser.permissions?.viewTransfers && 
+                {currentView === 'transfers' && (appUser.permissions?.viewTransfers || appUser.permissions?.requestPartsOnly === true || appUser.role === 'admin') && 
                   <EnhancedTransferManager appUser={appUser} warehouseMap={warehouseMap} notify={notify} setGlobalLoading={setGlobalLoading} />
                 }
                 
@@ -1047,7 +1059,7 @@ useEffect(() => {
 )}
 
                 {currentView === 'reports' && appUser.permissions?.viewReports && 
-                  <ReportsManager notify={notify} appUser={appUser} systemSettings={systemSettings} />
+                  <ReportsManager notify={notify} appUser={appUser} systemSettings={systemSettings} warehouseMap={warehouseMap} />
                 }
 
                 {currentView === 'finance' && (appUser.permissions?.viewFinance || appUser.role === 'admin') && 

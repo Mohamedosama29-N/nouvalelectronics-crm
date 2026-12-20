@@ -10,6 +10,8 @@
 import { addDoc, collection, doc, getDocs, limit, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { ticketMoneyPatch } from './ticketTotals';
+import { getPartsSourceWarehouse } from './branch';
+import { getInventoryBySerial } from './inventorySearch';
 
 export const CONSUME_WAREHOUSE = '__consume__'; // الوجهة: القطع بتتصرف على تذكرة/فاتورة مش على مخزن
 const nowIso = () => new Date().toISOString();
@@ -18,10 +20,27 @@ const by = (u) => u?.name || u?.email || '';
 /** الموظف مالوش مخزن → قطع الغيار بطلب من المخزن الرئيسي بس */
 export const mustRequestParts = (user) => !!user && user.role !== 'admin' && user.permissions?.requestPartsOnly === true;
 
+/**
+ * مين يوافق/يرفض طلب قطع غيار (لتذكرة أو فاتورة)؟
+ * الأدمن، أو مسؤول المخزن اللي الطلب خارج منه (مثلاً مسؤول مخزن بدر لو هو مخزن الطلبات):
+ * موظف مخصص على نفس المخزن، مش «مالوش مخزن»، ودوره مسؤول مخزن أو معاه صلاحية الموافقة على التحويل.
+ * (مسؤول المخزن الرئيسي بيوافق على طلبات المخزن الرئيسي)
+ */
+export const canApprovePartsRequest = (user, req) => {
+  if (!user || !req) return false;
+  if (user.role === 'admin') return true;
+  if (mustRequestParts(user)) return false;
+  const from = req.fromWarehouseId || 'main';
+  if (from === 'main' && user.role === 'main_warehouse_manager') return true;
+  if ((user.assignedWarehouseId || 'main') !== from) return false;
+  return ['main_warehouse_manager', 'warehouse_manager'].includes(user.role) || user.permissions?.approveTransfer === true;
+};
+
 export const PARTS_HOLD_LABELS = {
   waiting: { text: 'متوقفة على قطع الغيار', icon: '⏳', cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800' },
   ready: { text: 'القطع وصلت — جاهزة للمتابعة', icon: '✅', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800' },
   rejected: { text: 'طلب القطع اترفض', icon: '❌', cls: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-900/30 dark:text-rose-300 dark:border-rose-800' },
+  cancelled: { text: 'طلب القطع اتلغى', icon: '🚫', cls: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' },
 };
 export const HELD_INVOICE_LABELS = {
   waiting_parts: { text: 'معلّقة على قطع الغيار', icon: '⏳' },
@@ -37,7 +56,7 @@ const normItem = (p) => ({
   itemName: p.itemName || p.name || '',
   price: Number(p.price) || 0,
   requestedQty: Math.max(1, Number(p.requestedQty ?? p.quantity) || 1),
-  fromWarehouseId: p.fromWarehouseId || p.warehouseId || 'main',
+  fromWarehouseId: p.fromWarehouseId || p.warehouseId || getPartsSourceWarehouse(),
   lineId: p.lineId || '',
 });
 
@@ -73,6 +92,8 @@ export async function createPartsRequest({ user, parts, purpose, ticketId = '', 
       log: [{ action: 'إنشاء طلب قطع غيار', timestamp: nowIso(), by: by(user), details: `${summary} لـ${target}` }],
     });
     ids.push(ref.id);
+    // 🔔 مسؤول المخزن يعرف إن فيه طلب مستنيه (من غير ما يفتح الشاشة)
+    notifyPartsApprovers({ fromWarehouseId: from, items: list, targetLabel: target }, by(user), `📦 طلب قطع غيار جديد — ${target}`).catch(() => {});
   }
   // التذكرة/الفاتورة بتتعلّم «متوقفة»
   if (purpose === 'ticket' && ticketId) {
@@ -85,7 +106,7 @@ export async function createPartsRequest({ user, parts, purpose, ticketId = '', 
       const waitingIds = [...new Set([...(prev.status === 'waiting' ? prev.waitingIds || [] : []), ...ids])];
       tx.update(tRef, {
         partsHold: { status: 'waiting', waitingIds, transferIds: [...new Set([...(prev.transferIds || []), ...ids])], since: prev.status === 'waiting' ? prev.since || nowIso() : nowIso(), by: by(user) },
-        history: [...(cur.history || []), { action: `طلب قطع غيار من المخزن الرئيسي: ${items.map((i) => `${i.itemName} × ${i.requestedQty}`).join('، ')} — التذكرة متوقفة على القطع`, timestamp: nowIso(), by: by(user) }],
+        history: [...(cur.history || []), { action: `طلب قطع غيار من المخزن: ${items.map((i) => `${i.itemName} × ${i.requestedQty}`).join('، ')} — التذكرة متوقفة على القطع`, timestamp: nowIso(), by: by(user) }],
         updatedAt: serverTimestamp(),
       });
     });
@@ -106,7 +127,7 @@ async function findStockRef(item, fromWarehouseId) {
   if (item.inventoryId) {
     return doc(db, 'inventory', item.inventoryId);
   }
-  const snap = await getDocs(query(collection(db, 'inventory'), where('serialNumber', '==', item.serialNumber), where('warehouseId', '==', fromWarehouseId), limit(10)));
+  const snap = await getInventoryBySerial(item.serialNumber, [['warehouseId', '==', fromWarehouseId]]);
   const alive = snap.docs.filter((d) => d.data().isDeleted !== true).sort((a, b) => (Number(b.data().quantity) || 0) - (Number(a.data().quantity) || 0));
   return alive[0]?.ref || null;
 }
@@ -177,7 +198,7 @@ export async function fulfillPartsRequest(req, approver) {
       tx.update(targetRef, {
         spareParts, totalCost, ...moneyPatch,
         partsHold: { ...hold, waitingIds, status: waitingIds.length ? 'waiting' : 'ready', readyAt: waitingIds.length ? hold.readyAt || null : at },
-        history: [...(target.history || []), { action: `المخزن الرئيسي وافق على طلب القطع: ${added.map((p) => `${p.name} × ${p.quantity}`).join('، ')}${waitingIds.length ? ' — لسه فيه طلبات مستنية' : ' — التذكرة جاهزة للمتابعة'}`, timestamp: at, by: approverName }],
+        history: [...(target.history || []), { action: `المخزن وافق على طلب القطع: ${added.map((p) => `${p.name} × ${p.quantity}`).join('، ')}${waitingIds.length ? ' — لسه فيه طلبات مستنية' : ' — التذكرة جاهزة للمتابعة'}`, timestamp: at, by: approverName }],
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -245,7 +266,131 @@ export async function holdInvoiceForParts({ user, cart, invoice, warehouseId }) 
   });
   const ids = await createPartsRequest({
     user, purpose: 'invoice', heldInvoiceId: ref.id, customerName: invoice.customerName || '',
-    parts: stockLines.map((l) => ({ inventoryId: l.id, serialNumber: l.serialNumber, itemName: l.name, price: l.price, requestedQty: l.quantity, fromWarehouseId: l.warehouseId || 'main', lineId: l.lineId })),
+    parts: stockLines.map((l) => ({ inventoryId: l.id, serialNumber: l.serialNumber, itemName: l.name, price: l.price, requestedQty: l.quantity, fromWarehouseId: l.warehouseId || getPartsSourceWarehouse(), lineId: l.lineId })),
   });
   return { heldInvoiceId: ref.id, requestIds: ids };
+}
+
+const OPEN_REQUEST = new Set(['pending', 'approved']);
+
+/**
+ * 🧹 إلغاء طلبات القطع المفتوحة لتذكرة اتمسحت أو فاتورة معلّقة اتلغت — عشان ماتفضلش
+ * معلّقة في التحويلات المخزنية ومسؤول المخزن يوافق على حاجة مالهاش صاحب (ويخصم قطع على الفاضي).
+ * بيرجّع عدد الطلبات اللي اتلغت.
+ */
+export async function cancelOpenPartsRequests({ ticketIds = [], heldInvoiceId = '', reason = '', user = null }) {
+  const snaps = [];
+  for (const id of ticketIds.filter(Boolean)) snaps.push(await getDocs(query(collection(db, 'transfers'), where('ticketId', '==', id), limit(50))));
+  if (heldInvoiceId) snaps.push(await getDocs(query(collection(db, 'transfers'), where('heldInvoiceId', '==', heldInvoiceId), limit(50))));
+  let n = 0;
+  for (const s of snaps) {
+    for (const d of s.docs) {
+      if (!OPEN_REQUEST.has(d.data().status)) continue;
+      // transaction: لو مسؤول المخزن وافق في نفس اللحظة، الموافقة تكسب والإلغاء مايبوظش حالة الطلب
+      const did = await runTransaction(db, async (tx) => {
+        const cur = await tx.get(d.ref);
+        if (!cur.exists() || !OPEN_REQUEST.has(cur.data().status)) return false;
+        tx.update(d.ref, {
+          status: 'cancelled', cancelledAt: serverTimestamp(), cancelledBy: by(user), cancelReason: reason,
+          log: [...(cur.data().log || []), { action: 'اتلغى تلقائي', timestamp: nowIso(), by: by(user) || 'النظام', details: reason }],
+        });
+        return true;
+      });
+      if (did) n += 1;
+    }
+  }
+  return n;
+}
+
+/**
+ * إلغاء فاتورة معلّقة: لو القطع كانت اتصرفت واتحجزت لها (الحالة «جاهزة») بترجع لمخزنها،
+ * وأي طلب قطع لسه مفتوح ليها بيتلغي. (قبل كده الإلغاء كان بيسيب القطع متخصمة على الفاضي)
+ */
+export async function cancelHeldInvoice(held, user) {
+  const res = await runTransaction(db, async (tx) => {
+    const hRef = doc(db, 'heldInvoices', held.id);
+    const s = await tx.get(hRef);
+    if (!s.exists()) throw new Error('الفاتورة المعلّقة مش موجودة');
+    const cur = s.data();
+    if (cur.status === 'completed' || cur.status === 'cancelled') throw new Error('الفاتورة دي اتقفلت قبل كده');
+    const back = new Map();
+    (cur.cart || []).forEach((l) => { if (l.stockReserved && l.inventoryId) back.set(l.inventoryId, (back.get(l.inventoryId) || 0) + (Number(l.quantity) || 1)); });
+    const refs = [...back.keys()].map((id) => doc(db, 'inventory', id));
+    const inv = await Promise.all(refs.map((r) => tx.get(r)));
+    inv.forEach((iv, i) => { if (iv.exists()) tx.update(refs[i], { quantity: (Number(iv.data().quantity) || 0) + back.get(refs[i].id), updatedAt: serverTimestamp() }); });
+    tx.update(hRef, { status: 'cancelled', cancelledAt: serverTimestamp(), cancelledBy: by(user) });
+    return [...back.values()].reduce((a, q) => a + q, 0);
+  });
+  const cancelled = await cancelOpenPartsRequests({ heldInvoiceId: held.id, reason: 'الفاتورة المعلّقة اتلغت', user });
+  return { returned: res, cancelled };
+}
+
+/** 🔔 تذكير/إشعار لمسؤولي المخزن اللي الطلب خارج منه (جرس الهيدر) */
+export async function notifyPartsApprovers(req, from, title) {
+  const { notify } = await import('./notifications');
+  const wh = req.fromWarehouseId || 'main';
+  const snap = await getDocs(query(collection(db, 'employees'), where('assignedWarehouseId', '==', wh), limit(50)));
+  const targets = snap.docs.filter((d) => {
+    const e = { id: d.id, ...d.data() };
+    return !e.isDisabled && e.role !== 'admin' && canApprovePartsRequest(e, req);
+  });
+  const body = `${(req.items || []).map((i) => `${i.itemName} × ${i.requestedQty}`).join('، ') || req.itemName || ''} — ${req.targetLabel || ''}`;
+  await Promise.all(targets.map((d) => notify({ toUserId: d.id, title, body, view: 'transfers', from })));
+  if (wh === 'main' || !targets.length) await notify({ toRole: wh === 'main' ? 'main_warehouse_manager' : 'admin', title, body, view: 'transfers', from });
+  return targets.length;
+}
+
+/** 🔔 إشعار للموظف اللي طلب القطع (اتوافق/اترفض/اتلغى) */
+export async function notifyPartsRequester(req, title, body = '', from = '') {
+  if (!req?.requestedById) return;
+  const { notify } = await import('./notifications');
+  await notify({ toUserId: req.requestedById, title, body, view: req.purpose === 'ticket' ? 'tickets' : 'transactions', from });
+}
+
+/** الموظف يلغي طلبه بنفسه (لسه ما اتوافقش عليه) — والتذكرة/الفاتورة ترجع من «متوقفة» */
+export async function cancelMyPartsRequest(req, user, reason = 'الموظف لغى الطلب') {
+  const ok = await runTransaction(db, async (tx) => {
+    const r = doc(db, 'transfers', req.id);
+    const s = await tx.get(r);
+    if (!s.exists() || !OPEN_REQUEST.has(s.data().status)) return false;
+    tx.update(r, { status: 'cancelled', cancelledAt: serverTimestamp(), cancelledBy: by(user), cancelReason: reason,
+      log: [...(s.data().log || []), { action: 'الطلب اتلغى', timestamp: nowIso(), by: by(user), details: reason }] });
+    return true;
+  });
+  if (!ok) throw new Error('الطلب ده اتعمل عليه إجراء قبل كده');
+  if (req.purpose === 'ticket' && req.ticketId) {
+    await runTransaction(db, async (tx) => {
+      const r = doc(db, 'tickets', req.ticketId);
+      const s = await tx.get(r);
+      if (!s.exists()) return;
+      const cur = s.data();
+      const hold = cur.partsHold || {};
+      const waitingIds = (hold.waitingIds || []).filter((x) => x !== req.id);
+      tx.update(r, {
+        partsHold: waitingIds.length ? { ...hold, waitingIds } : { ...hold, waitingIds, status: hold.status === 'waiting' ? 'cancelled' : hold.status },
+        history: [...(cur.history || []), { action: `طلب القطع اتلغى: ${reason}`, timestamp: nowIso(), by: by(user) }],
+        updatedAt: serverTimestamp(),
+      });
+    });
+  }
+  if (req.purpose === 'invoice' && req.heldInvoiceId) {
+    await runTransaction(db, async (tx) => {
+      const r = doc(db, 'heldInvoices', req.heldInvoiceId);
+      const s = await tx.get(r);
+      if (!s.exists()) return;
+      const cur = s.data();
+      const waitingIds = (cur.waitingIds || []).filter((x) => x !== req.id);
+      tx.update(r, { waitingIds, ...(waitingIds.length || cur.status !== 'waiting_parts' ? {} : { status: 'rejected', rejectReason: reason }), updatedAt: serverTimestamp() });
+    });
+  }
+}
+
+/** ⏱️ «بقاله قد إيه» — نص قصير + مستوى التأخير (للتلوين) */
+export function waitingAge(createdAt, now = Date.now()) {
+  const t = createdAt?.toMillis?.() ?? (createdAt?.seconds ? createdAt.seconds * 1000 : (createdAt ? new Date(createdAt).getTime() : NaN));
+  if (!Number.isFinite(t)) return { text: '-', level: 'ok', ms: 0 };
+  const ms = Math.max(0, now - t);
+  const min = Math.floor(ms / 60000);
+  const text = min < 1 ? 'لسه حالاً' : min < 60 ? `من ${min} دقيقة` : min < 1440 ? `من ${Math.floor(min / 60)} ساعة${min % 60 ? ` و${min % 60} د` : ''}` : `من ${Math.floor(min / 1440)} يوم${Math.floor((min % 1440) / 60) ? ` و${Math.floor((min % 1440) / 60)} ساعة` : ''}`;
+  return { text, ms, level: min >= 1440 ? 'late' : min >= 120 ? 'slow' : 'ok' };
 }

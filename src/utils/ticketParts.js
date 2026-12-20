@@ -8,10 +8,11 @@
 //   - شيل القطعة من التذكرة ← بترجع للمخزن نفسه.
 //   - فاتورة التذكرة في نقطة البيع ← القطع المتعلّمة stockDeducted بتتحسب سعر بس من غير خصم تاني.
 //   - القطع القديمة (من غير العلامة) بتفضل زي ما هي: بتتخصم مع الفاتورة.
-import { arrayUnion, collection, doc, getDocs, limit, query, runTransaction, serverTimestamp, updateDoc, where } from 'firebase/firestore';
+import { arrayUnion, doc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { TICKET_TERMINAL_STATUSES } from '../constants/tickets';
 import { ticketMoneyPatch } from './ticketTotals';
+import { getInventoryBySerial } from './inventorySearch';
 
 const nowIso = () => new Date().toISOString();
 const money = (p) => (Number(p.price) || 0) * (Number(p.quantity) || 1);
@@ -139,7 +140,8 @@ export async function deductTicketParts(ticketId, { by = '' } = {}) {
 /** يدوّر على نسخة الصنف ده (نفس السيريال) في مخزن معيّن. */
 export async function findStockItem(serialNumber, warehouseId) {
   if (!serialNumber) return null;
-  const s = await getDocs(query(collection(db, 'inventory'), where('serialNumber', '==', serialNumber), where('warehouseId', '==', warehouseId || 'main'), where('isDeleted', '==', false), limit(1)));
+  // 🛠️ بكل صيغ السيريال
+  const s = await getInventoryBySerial(serialNumber, [['warehouseId', '==', warehouseId || 'main'], ['isDeleted', '==', false]]);
   return s.empty ? null : { id: s.docs[0].id, ...s.docs[0].data() };
 }
 

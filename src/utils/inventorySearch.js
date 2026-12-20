@@ -53,3 +53,17 @@ export async function searchInventory(text, { warehouseId = '', max = 30 } = {})
   if (items.some((d) => rank(d) < 2)) items = items.filter((d) => rank(d) < 2);
   return { items: items.slice(0, max), truncated: truncated || items.length > max };
 }
+
+/**
+ * 🔎 صنف بالسيريال بكل صيغه (زي ما اتكتب، صغير، كبير، ورقم لو السيريال متخزن رقم).
+ * بديل `where('serialNumber','==', normalizeSerial(x))` اللي كان بيفوّت أي سيريال فيه حروف كبيرة
+ * أو متخزن كرقم (أصناف جاية من الاستيراد/التحويل). extra: شروط إضافية [[field, op, value], ...]
+ */
+export async function getInventoryBySerial(serial, extra = []) {
+  const vals = serialQueryValues(serial);
+  if (!vals.length) return { docs: [], empty: true };
+  const snaps = await Promise.all(vals.map((v) => getDocs(query(collection(db, 'inventory'), where('serialNumber', '==', v), ...extra.map(([f, o, x]) => where(f, o, x))))));
+  const seen = new Set();
+  const docs = snaps.flatMap((s) => s.docs).filter((d) => (seen.has(d.id) ? false : (seen.add(d.id), true)));
+  return { docs, empty: docs.length === 0, size: docs.length };
+}

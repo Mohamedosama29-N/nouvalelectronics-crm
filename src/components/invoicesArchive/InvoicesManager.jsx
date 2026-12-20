@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { NO_BRANCH, NO_BRANCH_LABEL } from '../../utils/branch';
 import {
   collection, getDocs, query, where, orderBy, limit, startAfter, doc, runTransaction, serverTimestamp
 } from 'firebase/firestore';
@@ -99,10 +100,16 @@ export function InvoicesManager({ systemSettings, appUser }) {
     }
   };
 
+  // 🛠️ عمود الفرع كان بيعرض الكود الداخلي (b1) بدل اسم الفرع
+  const whName = (id) => (id === NO_BRANCH ? NO_BRANCH_LABEL : (warehouses.find((w) => w.id === id)?.name || (id === 'main' ? 'المخزن الرئيسي' : id) || '-'));
+
   useEffect(() => {
     const loadWarehouses = async () => {
       const snap = await getDocs(collection(db, 'warehouses'));
-      setWarehouses(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      // 🛠️ المخزن الرئيسي مش دايماً ليه مستند — كان بيختفي من فلتر الفروع
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!list.some((w) => w.id === 'main')) list.unshift({ id: 'main', name: 'المخزن الرئيسي' });
+      setWarehouses(list);
     };
     loadWarehouses();
   }, []);
@@ -333,7 +340,7 @@ export function InvoicesManager({ systemSettings, appUser }) {
               'المدفوع': txPaid(inv),
               'المتبقي': txRemaining(inv),
               'البائع': inv.operator || '-',
-              'المخزن': inv.warehouseId || '-'
+              'المخزن': whName(inv.warehouseId || 'main')
             }));
             if (exportToExcel(exportData, `Invoices_${new Date().toISOString().split('T')[0]}`, 'الفواتير')) {
               showSuccess("تم تصدير ملف Excel بنجاح");
@@ -423,7 +430,7 @@ export function InvoicesManager({ systemSettings, appUser }) {
                      inv.paymentMethod === 'card' ? 'بطاقة' :
                      inv.paymentMethod === 'transfer' ? 'تحويل' : '-'}
                   </td>
-                  <td className="p-3 text-xs">{inv.warehouseId || '-'}</td>
+                  <td className="p-3 text-xs">{whName(inv.warehouseId || 'main')}</td>
                   <td className="p-3 text-xs">{formatDate(inv.timestamp)}</td>
                   <td className="p-3">
                     <button
