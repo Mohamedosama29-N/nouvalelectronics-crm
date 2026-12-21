@@ -43,5 +43,11 @@ test('إجراءات التذكرة: حالة + تعليق/تراجع + دفعة
   // تعديل التذكرة
   await page.getByRole('button', { name: /تعديل التذكرة/ }).click();
   await expect(page.locator('text=تعديل').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // 🔧 الدفعة اللي اتقبضت على التذكرة لازم تظهر في مبيعات الداشبورد (كانت بتقرا فواتير نقطة البيع بس)
+  await page.goto('/#/dashboard');
+  const todayCard = page.locator('div', { hasText: 'مبيعات اليوم' }).filter({ hasText: 'ج صيانة' }).last();
+  await expect(todayCard).toContainText('150 ج صيانة', { timeout: 20000 });
   expect(errors, errors.join('\n')).toEqual([]);
 });

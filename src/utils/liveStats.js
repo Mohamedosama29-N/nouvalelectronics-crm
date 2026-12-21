@@ -426,3 +426,100 @@ export function buildSalesSeriesByDays(txs, days = 30, now = new Date()) {
     return { name: k.slice(5), sales, returns, net: sales - returns };
   });
 }
+
+// ==========================================================================
+// 🔧 الصيانة: فلوس اتقبضت على التذاكر + قطع غيار خرجت فعلاً
+// (الداشبورد كان بيقرا فواتير نقطة البيع بس، فمركز صيانة شغله كله تذاكر كان يبان «مبيعاته صفر»)
+// ==========================================================================
+
+/**
+ * الدفعات المقبوضة على تذكرة — نفس منطق السيرفر (server/reports.js → maintenanceSql):
+ * paymentHistory بتاريخ كل دفعة، والتذاكر القديمة اللي مفيهاش سجل: المدفوع كله بتاريخ آخر تعديل.
+ * @returns {{ amount: number, date: Date }[]}
+ */
+export function ticketPaymentsOf(t) {
+  if (!t || t.isDeleted || t.__deleted) return [];
+  const hist = Array.isArray(t.paymentHistory) ? t.paymentHistory.filter((p) => p && Number(p.amount)) : [];
+  if (hist.length) {
+    return hist.map((p) => ({ amount: Number(p.amount) || 0, date: toDate(p.date) || toDate(t.updatedAt) })).filter((p) => p.date && Math.abs(p.amount) < 1e9);
+  }
+  const paid = Number(t.totalPaid) || 0;
+  const d = toDate(t.updatedAt);
+  return paid > 0 && paid < 1e9 && d ? [{ amount: paid, date: d }] : [];
+}
+
+/** إجماليات فلوس الصيانة في نفس فترات كروت المبيعات */
+export function buildMaintenanceStats(tickets, now = new Date()) {
+  const today = startOfDay(now);
+  const yesterday = addDays(today, -1);
+  const weekStart = addDays(today, -6);
+  const calMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const r = { today: 0, yesterday: 0, week: 0, monthToDate: 0, todayCount: 0, weekCount: 0, monthToDateCount: 0 };
+  (tickets || []).forEach((t) => {
+    ticketPaymentsOf(t).forEach(({ amount, date }) => {
+      if (date > now) return;
+      if (date >= today) { r.today += amount; r.todayCount++; } else if (date >= yesterday) r.yesterday += amount;
+      if (date >= weekStart) { r.week += amount; r.weekCount++; }
+      if (date >= calMonthStart) { r.monthToDate += amount; r.monthToDateCount++; }
+    });
+  });
+  return r;
+}
+
+/**
+ * قطع الغيار اللي اتصرفت على التذاكر واتخصمت من المخزون، في شكل «فواتير» عشان تتعد مع
+ * أفضل الأصناف وكارت «قطع خرجت». مش بتدخل في الفلوس (الفلوس من الدفعات فوق).
+ */
+export function ticketPartsAsTxs(tickets) {
+  const out = [];
+  (tickets || []).forEach((t) => {
+    if (!t || t.isDeleted || t.__deleted) return;
+    (Array.isArray(t.spareParts) ? t.spareParts : []).forEach((p) => {
+      if (!p || !p.stockDeducted || !p.addedAt) return;
+      out.push({
+        id: `${t.id}:${p.id}`, type: 'sell', fromTicket: true, timestamp: p.addedAt,
+        warehouseId: p.fromWarehouse || ticketWarehouseOf(t),
+        items: [{ name: p.name, serialNumber: p.serialNumber || p.code || '', quantity: Number(p.quantity) || 1, price: Number(p.price) || 0, underWarranty: p.underWarranty === true }],
+      });
+    });
+  });
+  return out;
+}
+
+/** قطع خرجت فعلاً (فواتير نقطة البيع + صرف على التذاكر) — بالكمية والقيمة */
+export function buildPartsOut(txs, ticketTxs, now = new Date()) {
+  const today = startOfDay(now);
+  const weekStart = addDays(today, -6);
+  const calMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const z = () => ({ qty: 0, value: 0, fromTickets: 0, fromPos: 0 });
+  const r = { today: z(), week: z(), monthToDate: z() };
+  const add = (b, qty, value, fromTicket) => { b.qty += qty; b.value += value; if (fromTicket) b.fromTickets += qty; else b.fromPos += qty; };
+  [...(txs || []).filter(isSale), ...(ticketTxs || [])].forEach((t) => {
+    const d = toDate(t.timestamp);
+    if (!d || d > now) return;
+    const items = Array.isArray(t.items) ? t.items : [];
+    items.forEach((i) => {
+      // خدمة = مش قطعة. والقطعة اللي اتخصمت على التذكرة واتفوترت بعدين متتعدش مرتين
+      if (!i || i.isService || (!t.fromTicket && i.stockDeducted)) return;
+      const qty = Number(i.quantity) || 1;
+      const value = i.underWarranty ? 0 : qty * (Number(i.price) || 0);
+      if (d >= today) add(r.today, qty, value, t.fromTicket);
+      if (d >= weekStart) add(r.week, qty, value, t.fromTicket);
+      if (d >= calMonthStart) add(r.monthToDate, qty, value, t.fromTicket);
+    });
+  });
+  return r;
+}
+
+/** يضيف عمود «الصيانة» لسلسلة الرسم (نفس مفاتيح buildSalesSeries) */
+export function addMaintenanceToSeries(series, tickets, range = 'week', now = new Date()) {
+  const keyOf = range === 'day'
+    ? (d) => (d >= startOfDay(now) ? pad(d.getHours()) : null)
+    : range === 'year' ? (d) => monthKey(d) : (d) => dayKey(d).slice(5);
+  const m = new Map();
+  (tickets || []).forEach((t) => ticketPaymentsOf(t).forEach(({ amount, date }) => {
+    const k = keyOf(date);
+    if (k) m.set(k, (m.get(k) || 0) + amount);
+  }));
+  return series.map((row) => ({ ...row, maintenance: (row.maintenance || 0) + (m.get(row.name) || 0) }));
+}

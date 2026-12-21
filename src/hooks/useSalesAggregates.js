@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, count, getAggregateFromServer, query, sum, where } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { friendlyMessage } from '../utils/alerts';
+import { DB_IS_TURSO, callServerFn } from '../utils/serverSession';
 
 // إجماليات المبيعات الشهرية من السيرفر (Aggregation Queries) بدل قراءة آلاف الفواتير في المتصفح.
 // Firestore بيحاسب على كل 1000 مستند مفهرس = قراءة واحدة، يعني شهر فيه 3000 فاتورة = 3 قراءات بس.
@@ -23,7 +24,14 @@ async function fetchMonth(warehouseId, first) {
     count: count()
   });
   const d = snap.data();
-  return { total: Number(d.total) || 0, count: Number(d.count) || 0 };
+  // 🔧 فلوس الصيانة المقبوضة على التذاكر في نفس الشهر (حساب السيرفر — نفس رقم تقرير الفروع)
+  let maintenance = 0;
+  if (DB_IS_TURSO) {
+    const last = new Date(next.getFullYear(), next.getMonth(), 0);
+    const ymd = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+    try { maintenance = Number((await callServerFn('maintenanceRevenue', { from: ymd(first), to: ymd(last), warehouseId: warehouseId || '' }))?.total) || 0; } catch { /* مفيش صلاحية: المبيعات بس */ }
+  }
+  return { total: Number(d.total) || 0, count: Number(d.count) || 0, maintenance };
 }
 
 // بيرجع آخر `months` شهور *قبل* الشهر الحالي (الشهر الحالي بييجي من الاشتراك اللحظي)

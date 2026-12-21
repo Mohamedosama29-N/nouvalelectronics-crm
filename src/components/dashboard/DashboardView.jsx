@@ -35,7 +35,8 @@ import { getDashboardWidgetConfig } from '../../utils/dashboardHelpers';
 import { formatDate } from '../../utils/format';
 import {
   buildInventoryStats, buildReturnsStats, buildSalesSeries, buildSalesStats, buildTicketStats,
-  buildTransferStats, canSeeWarehouse, countBy, startOfDay, addDays, topProductsFrom, ticketWarehouseOf
+  buildTransferStats, canSeeWarehouse, countBy, startOfDay, addDays, topProductsFrom, ticketWarehouseOf,
+  buildMaintenanceStats, ticketPartsAsTxs, buildPartsOut, addMaintenanceToSeries, pctChange
 } from '../../utils/liveStats';
 import { getTicketSLAInfo } from '../../utils/ticketHelpers';
 
@@ -141,6 +142,8 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
     if (appUser?.role === 'admin' || appUser?.permissions?.manageTickets) {
       s.push({ key: 'ticketsOpen', collection: 'tickets', openPool: true, wheres: [['status', 'not-in', TICKET_TERMINAL_STATUSES]] });
       s.push({ key: 'ticketsRecent', collection: 'tickets', timeField: 'createdAt', sinceMs: dayStart - 34 * DAY, max: 5000 });
+      // 🔧 التذاكر اللي اتحرّكت (دفعة أو قطعة اتصرفت) حتى لو معمولة من زمان — عشان فلوس الصيانة والقطع اللي خرجت
+      s.push({ key: 'ticketsTouched', collection: 'tickets', timeField: 'updatedAt', sinceMs: dayStart - 34 * DAY, max: 5000 });
     }
     if (appUser?.role === 'admin' || appUser?.permissions?.viewTransfers) {
       s.push({ key: 'transfers', collection: 'transfers', timeField: 'createdAt', sinceMs: dayStart - 90 * DAY, max: 1000 });
@@ -166,6 +169,16 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
     return [...byId.values()].filter(t => inScope(ticketWarehouseOf(t)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.ticketsOpen, data.ticketsRecent, selectedWarehouse, isScoped, appUser]);
+  // كل التذاكر اللي ممكن يكون عليها فلوس اتقبضت أو قطع اتصرفت في الفترة (من غير تكرار)
+  const moneyTickets = useMemo(() => {
+    const byId = new Map();
+    [...(data.ticketsOpen || []), ...(data.ticketsRecent || []), ...(data.ticketsTouched || [])].forEach(t => byId.set(t.id, t));
+    return [...byId.values()].filter(t => inScope(ticketWarehouseOf(t)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.ticketsOpen, data.ticketsRecent, data.ticketsTouched, selectedWarehouse, isScoped, appUser]);
+  const maint = useMemo(() => buildMaintenanceStats(moneyTickets), [moneyTickets]);
+  const ticketTxs = useMemo(() => ticketPartsAsTxs(moneyTickets), [moneyTickets]);
+  const partsOut = useMemo(() => buildPartsOut(txs, ticketTxs), [txs, ticketTxs]);
   const transfers = useMemo(() => (data.transfers || []).filter(t => inScope(t.fromWarehouseId) || inScope(t.toWarehouseId)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data.transfers, selectedWarehouse, isScoped, appUser]);
@@ -180,17 +193,21 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
   const sales = useMemo(() => buildSalesStats(txs), [txs]);
   // آخر 12 شهر = 11 شهر سابق (إجماليات من السيرفر) + الشهر الحالي (من الاشتراك اللحظي)
   const monthlySeries = useMemo(() => {
-    const cur = buildSalesSeries(txs, 'year').slice(-1)[0];
-    const past = agg.months.map(m => ({ name: m.key, sales: m.total, returns: 0, net: m.total }));
+    const cur = { ...buildSalesSeries(txs, 'year').slice(-1)[0], maintenance: maint.monthToDate };
+    const past = agg.months.map(m => ({ name: m.key, sales: m.total, maintenance: m.maintenance || 0, returns: 0, net: m.total }));
     return [...past, cur];
-  }, [txs, agg.months]);
-  const yearTotal = useMemo(() => monthlySeries.reduce((sum, m) => sum + m.sales, 0), [monthlySeries]);
-  const salesSeries = useMemo(() => (dateRange === 'year' ? monthlySeries : buildSalesSeries(txs, dateRange)), [txs, dateRange, monthlySeries]);
-  const topProducts = useMemo(() => topProductsFrom(txs.filter(t => {
+  }, [txs, agg.months, maint.monthToDate]);
+  // 🔧 فواتير نقطة البيع + فلوس الصيانة المقبوضة على التذاكر
+  const yearTotal = useMemo(() => monthlySeries.reduce((sum, m) => sum + m.sales + (m.maintenance || 0), 0), [monthlySeries]);
+  const salesSeries = useMemo(() => (dateRange === 'year' ? monthlySeries : addMaintenanceToSeries(buildSalesSeries(txs, dateRange), moneyTickets, dateRange)), [txs, dateRange, monthlySeries, moneyTickets]);
+  // القطعة اللي اتصرفت على تذكرة واتفوترت بعدين بتيجي من التذكرة بس (متتعدش مرتين)
+  const posOnlyTxs = useMemo(() => txs.map(t => (Array.isArray(t.items) && t.items.some(i => i?.stockDeducted)
+    ? { ...t, items: t.items.filter(i => !i?.stockDeducted), itemName: undefined } : t)), [txs]);
+  const topProducts = useMemo(() => topProductsFrom([...posOnlyTxs, ...ticketTxs].filter(t => {
     const d = t.timestamp?.toDate ? t.timestamp.toDate() : new Date(t.timestamp);
     const days = dateRange === 'day' ? 0 : dateRange === 'week' ? 6 : 29; // أقصى مدى لأفضل المنتجات 30 يوم (نافذة اللحظي)
     return d >= addDays(startOfDay(new Date()), -days);
-  }), 10, 'qty'), [txs, dateRange]);
+  }), 10, 'qty'), [posOnlyTxs, ticketTxs, dateRange]);
   const ticketStats = useMemo(() => buildTicketStats(tickets, {
     isOverdue: (t) => getTicketSLAInfo(t, systemSettings?.ticketSLA)?.level === 'overdue',
     statusLabel: (s) => TICKET_STATUSES.find(x => x.value === s)?.label || s,
@@ -232,11 +249,11 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
     totalValue: inv.totalValue,
     lowStockCount: inv.lowStock.length,
     lowStockZero: inv.lowStock.filter((i) => (Number(i.quantity) || 0) <= 0).length,
-    salesToday: sales.today,
-    salesTrend: sales.trendVsYesterday,
-    salesWeek: sales.week,
+    salesToday: sales.today + maint.today,
+    salesTrend: pctChange(sales.today + maint.today, sales.yesterday + maint.yesterday),
+    salesWeek: sales.week + maint.week,
     // 🛠️ كان آخر 30 يوم (رقم مختلف عن عمود الشهر في الرسم وعن تقرير الشهر) — بقى الشهر الحالي من أوله
-    salesMonth: sales.monthToDate,
+    salesMonth: sales.monthToDate + maint.monthToDate,
     salesYear: yearTotal,
     avgInvoice: sales.avgInvoice,
     topProducts,
@@ -279,11 +296,14 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
   const periodLabel = { day: 'اليوم', week: 'آخر 7 أيام', month: 'آخر 30 يوم', year: 'آخر 12 شهر' }[dateRange];
   const topRangeLabel = dateRange === 'day' ? 'اليوم' : dateRange === 'week' ? 'آخر 7 أيام' : 'آخر 30 يوم';
   const show = (id) => isWidgetVisible(id);
+  // «3 فواتير · 1,200 ج صيانة» — عشان يبان الرقم جاي منين
+  const splitNote = (invoices, maintenance) => `${fmt(invoices)} فاتورة${maintenance ? ` · ${fmt(Math.round(maintenance))} ج صيانة` : ''}`;
   const salesKpis = [
-    show('salesToday') && <Kpi key="st" label="مبيعات اليوم" icon={Receipt} tone="accent" value={stats.salesToday} suffix="ج" badge={<Trend pct={stats.salesTrend} />} note={`${fmt(sales.todayCount)} فاتورة${stats.salesTrend === null ? '' : ' · مقارنة بأمس'}`} />,
-    show('salesWeek') && <Kpi key="sw" label="آخر 7 أيام" icon={CalendarDays} value={stats.salesWeek} suffix="ج" note={`${fmt(sales.weekCount)} فاتورة`} />,
-    show('salesMonth') && <Kpi key="sm" label="الشهر الحالي" icon={CalendarRange} value={stats.salesMonth} suffix="ج" note={`${fmt(sales.monthToDateCount)} فاتورة من أول الشهر`} />,
-    show('salesYear') && <Kpi key="sy" label="آخر 12 شهر" icon={BarChart3} value={stats.salesYear} suffix="ج" note="إجمالي المبيعات" />,
+    show('salesToday') && <Kpi key="st" label="مبيعات اليوم" icon={Receipt} tone="accent" value={stats.salesToday} suffix="ج" badge={<Trend pct={stats.salesTrend} />} note={splitNote(sales.todayCount, maint.today)} />,
+    show('salesWeek') && <Kpi key="sw" label="آخر 7 أيام" icon={CalendarDays} value={stats.salesWeek} suffix="ج" note={splitNote(sales.weekCount, maint.week)} />,
+    show('salesMonth') && <Kpi key="sm" label="الشهر الحالي" icon={CalendarRange} value={stats.salesMonth} suffix="ج" note={splitNote(sales.monthToDateCount, maint.monthToDate)} />,
+    show('salesMonth') && <Kpi key="po" label="قطع خرجت الشهر ده" icon={Package} value={partsOut.monthToDate.qty} note={`${fmt(partsOut.monthToDate.fromTickets)} تذاكر · ${fmt(partsOut.monthToDate.fromPos)} فواتير`} />,
+    show('salesYear') && <Kpi key="sy" label="آخر 12 شهر" icon={BarChart3} value={stats.salesYear} suffix="ج" note="فواتير + صيانة" />,
     show('avgInvoice') && <Kpi key="ai" label="متوسط الفاتورة" icon={Calculator} value={stats.avgInvoice} suffix="ج" note="آخر 7 أيام · من غير الضمان" />,
   ].filter(Boolean);
   const ticketKpis = [
@@ -353,7 +373,7 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {chartType === 'sales' && (
           <>
-            <AdvancedCharts data={salesSeries} series={[{ key: 'sales', name: 'المبيعات', color: '#0d9488' }, { key: 'returns', name: 'المرتجعات', color: '#e11d48' }]} type="line" title={`المبيعات والمرتجعات — ${rangeLabel}`} height={280} />
+            <AdvancedCharts data={salesSeries} series={[{ key: 'sales', name: 'فواتير', color: '#0d9488' }, { key: 'maintenance', name: 'صيانة', color: '#6366f1' }, { key: 'returns', name: 'المرتجعات', color: '#e11d48' }]} type="line" title={`المبيعات والمرتجعات — ${rangeLabel}`} height={280} />
             <AdvancedCharts data={monthlySeries} series={[{ key: 'net', name: 'صافي المبيعات', color: '#0d9488' }]} type="bar" title="صافي المبيعات الشهري — آخر 12 شهر" height={280} />
           </>
         )}
@@ -469,7 +489,7 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
       <ActionCenter items={actionItems} loading={loading} />
 
       {/* ===== المؤشرات (الظهور حسب تخصيص الداشبورد لكل مستخدم) ===== */}
-      {salesKpis.length > 0 && <Section title="المبيعات" icon={Receipt} hint="بالمدفوع فعلاً — من غير فواتير الضمان" cols="lg:grid-cols-5">{salesKpis}</Section>}
+      {salesKpis.length > 0 && <Section title="المبيعات" icon={Receipt} hint="فواتير نقطة البيع + الفلوس المقبوضة على تذاكر الصيانة" cols="lg:grid-cols-6">{salesKpis}</Section>}
       {ticketKpis.length > 0 && <Section title="الصيانة" icon={Wrench} cols="lg:grid-cols-6">{ticketKpis}</Section>}
       {stockKpis.length > 0 && <Section title="المخزون" icon={Package} hint="لحظي">{stockKpis}</Section>}
 
