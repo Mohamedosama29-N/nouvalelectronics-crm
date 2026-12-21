@@ -9,6 +9,7 @@ export const toDate = (ts) => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
+import { viewWarehouseOf } from './branch';
 import { txAmount, isSaleTx, isReturnTx as isReturnTxM } from './money';
 import { ticketDue } from './ticketTotals';
 
@@ -48,7 +49,7 @@ export const pctChange = (current, previous) => {
 export const canSeeWarehouse = (user, warehouseId) => {
   if (!user) return false;
   if (user.role === 'admin' || user.permissions?.viewAllWarehouses) return true;
-  return warehouseId === (user.assignedWarehouseId || 'main');
+  return warehouseId === viewWarehouseOf(user);
 };
 
 export const countBy = (list, keyFn, labelFn = (k) => k) => {

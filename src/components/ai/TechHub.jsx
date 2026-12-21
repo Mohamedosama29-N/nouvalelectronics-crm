@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { addDoc, collection, deleteDoc, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { HardHat, MapPin, BookOpen, Clock, Loader2, RefreshCw, Plus, Save, Trash2, ExternalLink, Wand2, AlertTriangle } from 'lucide-react';
 import { db } from '../../firebase/config';
@@ -196,7 +197,7 @@ function AttendanceTab({ appUser, systemSettings }) {
     setBusy(true);
     try {
       const snap = await getDocs(query(collection(db, 'attendance'), where('date', '>=', from), where('date', '<=', to), orderBy('date', 'desc'), limit(5000)));
-      setRecs(snap.docs.map((d) => d.data()).filter((r) => seeAll || r.warehouseId === (appUser?.assignedWarehouseId || 'main')));
+      setRecs(snap.docs.map((d) => d.data()).filter((r) => seeAll || r.warehouseId === (viewWarehouseOf(appUser))));
     } catch (e) { console.error(e); showError('معرفتش أحمّل الحضور'); }
     finally { setBusy(false); }
   };

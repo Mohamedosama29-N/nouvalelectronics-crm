@@ -1,9 +1,12 @@
 // @ts-check
+import { NO_BRANCH } from './branch.js';
 // 📦 قواعد طلبات قطع الغيار — ملف واحد بتستخدمه الشاشة (src/utils/partsRequest.js) والسيرفر (server/rules.js)
 // عشان القاعدة ماتتكتبش في مكانين وتختلف.
 
 /** الموظف «مالوش مخزن»: بيطلب القطع من مخزن الطلبات بدل ما يسحب بنفسه */
-export const mustRequestParts = (user) => !!user && user.role !== 'admin' && user.permissions?.requestPartsOnly === true;
+// (و«بدون فرع» بيتحسب «مالوش مخزن» تلقائياً — حتى لو معاه «يشوف المخزن الرئيسي»، دي عرض بس)
+export const mustRequestParts = (user) => !!user && user.role !== 'admin'
+  && (user.permissions?.requestPartsOnly === true || (user.assignedWarehouseId || '') === NO_BRANCH);
 
 /**
  * مين يوافق/يرفض طلب قطع غيار (لتذكرة أو فاتورة)؟

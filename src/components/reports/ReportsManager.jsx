@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import {
   collection, getDocs, query, where, orderBy, limit, startAfter, getAggregateFromServer, sum, count
 } from 'firebase/firestore';
@@ -98,7 +99,7 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
     setExportingCenter(true);
     try {
       const seeAllWh = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
-      const ownWh = appUser?.assignedWarehouseId || 'main';
+      const ownWh = viewWarehouseOf(appUser);
       const cons = (sourceDef.where || []).map(([f, op, v]) => where(f, op, v));
       if (!seeAllWh && sourceDef.scopeField) cons.push(where(sourceDef.scopeField, '==', ownWh));
       const snap = await getDocs(cons.length ? query(collection(db, sourceDef.collection), ...cons) : collection(db, sourceDef.collection));
@@ -133,7 +134,7 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
   const [dateRange, setDateRange] = useState({ from: '', to: '' });
   const [reportType, setReportType] = useState('all');
   const seeAllWarehouses = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
-  const ownWarehouse = appUser?.assignedWarehouseId || 'main';
+  const ownWarehouse = viewWarehouseOf(appUser);
   // موظف الفرع بيشوف فرعه بس (زي الداشبورد والتقارير الحية)
   const [warehouse, setWarehouse] = useState(seeAllWarehouses ? 'all' : ownWarehouse);
   const [exportFormat, setExportFormat] = useState('csv');

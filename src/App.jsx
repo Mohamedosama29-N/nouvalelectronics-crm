@@ -129,6 +129,7 @@ export default function App() {
   // استعادة المستخدم من localStorage عند تحميل التطبيق (في الوضع الصارم بعد التأكد من جلسة Firebase)
   // على Turso: المستخدم المحفوظ بيرجع بس لو تذكرة الدخول بتاعة السيرفر لسه صالحة
   const [appUser, setAppUser] = useState(() => (REQUIRE_REAL_AUTH || (DB_IS_TURSO && !getSession()) ? null : loadUserFromStorage()));
+  const rawAppUser = appUser;
   const [fbReady, setFbReady] = useState(false);
   const [firebaseError, setFirebaseError] = useState(null);
   const [isConnecting, setIsConnecting] = useState(!REQUIRE_REAL_AUTH);
@@ -422,6 +423,32 @@ useEffect(() => {
     };
     initAuth();
   }, []);
+
+  // 🔄 صلاحيات/فرع/مركز الموظف بتتحدّث من السيرفر (أول ما يفتح وكل 5 دقايق) — قبل كده أي تعديل من
+  // الأدمن (صلاحية جديدة، تغيير الفرع) مكانش بيتطبق غير لما الموظف يخرج ويدخل تاني
+  useEffect(() => {
+    if (!rawAppUser?.id || !fbReady) return undefined;
+    const KEYS = ['name', 'role', 'permissions', 'assignedWarehouseId', 'maintenanceCenter', 'limits', 'isDisabled'];
+    const refresh = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'employees', rawAppUser.id));
+        if (!snap.exists()) return;
+        const fresh = snap.data();
+        setAppUser((u) => {
+          if (!u || u.id !== rawAppUser.id) return u;
+          const changed = KEYS.some((k) => JSON.stringify(fresh[k] ?? null) !== JSON.stringify(u[k] ?? null));
+          if (!changed) return u;
+          const next = { ...u, ...Object.fromEntries(KEYS.filter((k) => k in fresh).map((k) => [k, fresh[k]])) };
+          saveUserToStorage(next);
+          return next;
+        });
+      } catch { /* أوفلاين: نكمل بالمحفوظ */ }
+    };
+    refresh();
+    const t = setInterval(refresh, 5 * 60 * 1000);
+    return () => clearInterval(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- مرة لكل دخول
+  }, [rawAppUser?.id, fbReady]);
 
   // ⏱️ مهام الخلفية (نقل تقييمات العملاء للتذاكر...) — بعد ما السيستم يفتح بثواني
   useEffect(() => {
@@ -889,7 +916,7 @@ useEffect(() => {
                </div>
                <OfflineBadge className="hidden sm:inline-flex" />
                <div className="h-6 w-px bg-slate-200 dark:bg-slate-700"></div>
-               <span className="text-sm font-bold text-teal-600 dark:text-teal-400">{warehouseMap[appUser.assignedWarehouseId]}</span>
+               <span className="text-sm font-bold text-teal-600 dark:text-teal-400">{warehouseMap[appUser.assignedWarehouseId]}{appUser.assignedWarehouseId === NO_BRANCH && appUser.permissions?.viewMainWarehouse ? ' · يشوف الرئيسي' : ''}</span>
             </div>
           </header>
 

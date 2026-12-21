@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { ticketsUpdatedSince } from '../../data/mirror';
 import { loadErrorMessage } from '../../ai/forecastStore';
 import { Timer, Loader2, Download, Sparkles, Wand2, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
@@ -28,7 +29,7 @@ const cache = new Map();
 export function RepairTimeReport({ appUser, warehouses = [], systemSettings }) {
   const now = new Date();
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
-  const own = appUser?.assignedWarehouseId || 'main';
+  const own = viewWarehouseOf(appUser);
   const [from, setFrom] = useState(ymd(PRESETS[0][2](now)[0]));
   const [to, setTo] = useState(ymd(now));
   const [center, setCenter] = useState(seeAll ? 'all' : own);

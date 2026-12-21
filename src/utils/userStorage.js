@@ -11,6 +11,9 @@ export const saveUserToStorage = (user) => {
       role: user.role,
       assignedWarehouseId: user.assignedWarehouseId,
       permissions: user.permissions,
+      // 🛠️ كان بيضيع بعد ريفرش الصفحة: موظف مركز الصيانة يرجع «مش تابع لمركز»
+      maintenanceCenter: user.maintenanceCenter || '',
+      limits: user.limits,
       timestamp: Date.now()
     });
   } catch (error) {

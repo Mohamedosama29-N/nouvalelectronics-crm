@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import {
   addDoc, collection, deleteDoc, doc, getDoc, getDocs, setDoc, orderBy, query, serverTimestamp, Timestamp, where
 } from 'firebase/firestore';
@@ -88,7 +89,7 @@ export function FinanceManager({ appUser, systemSettings }) {
         where('timestamp', '>=', startTs)
       );
       if (appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses) {
-        salesQuery = query(salesQuery, where('warehouseId', '==', appUser.assignedWarehouseId || 'main'));
+        salesQuery = query(salesQuery, where('warehouseId', '==', viewWarehouseOf(appUser)));
       }
       const salesSnap = await getDocs(salesQuery);
 
@@ -127,7 +128,7 @@ export function FinanceManager({ appUser, systemSettings }) {
 
       // المرتجعات الموافق عليها (بتتخصم من صافي الإيرادات لأنها مش بتتسجل
       // كمعاملة سالبة في 'transactions' - راجعنا الكود اتأكدنا من كده)
-      const scopedWh = appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses ? (appUser.assignedWarehouseId || 'main') : null;
+      const scopedWh = appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses ? (viewWarehouseOf(appUser)) : null;
       let returnsQuery = query(
         collection(db, 'returns'),
         where('status', '==', 'approved'),

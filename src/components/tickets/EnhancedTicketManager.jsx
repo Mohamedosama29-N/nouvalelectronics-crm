@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { DB_IS_TURSO } from '../../utils/serverSession';
 import { collection, getDocs, getDoc, doc, query, where, orderBy, onSnapshot, limit, startAfter } from 'firebase/firestore';
 import { Users, Receipt, Download, Plus, Edit, Trash2, History, Bell, Loader2, X, ChevronLeft, ChevronRight, Eye, MessageSquare, RotateCcw } from 'lucide-react';
 import { StatusSelectComp } from './StatusSelectComp';
@@ -430,7 +431,9 @@ const loadTickets = useCallback(async (targetPage = 1) => {
     // وإلا يرى فقط تذاكر مركزه المخصص
     const canViewAllTickets = appUser.role === 'admin' || appUser.permissions?.viewAllTickets === true;
     
-    if (!canViewAllTickets) {
+    // 🛠️ على Turso السيرفر هو اللي بيحدد التذاكر المسموحة (تذاكر فرعك + اللي عملتها + اللي عليك كفني أو
+    // كمركز صيانة). الفلتر بالفرع هنا كان بيخفي كل ده، وموظف «بدون فرع» كان بيشوف «مفيش تذاكر» خالص.
+    if (!canViewAllTickets && !DB_IS_TURSO) {
       constraints.push(where('assignedCenter', '==', appUser.assignedWarehouseId || 'main'));
     }
 

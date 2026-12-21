@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { btn } from '../ui/kit';
 import {
   collection, addDoc, getDocs, doc, updateDoc, query, where, serverTimestamp, orderBy, limit, writeBatch, startAfter, getCountFromServer, increment
@@ -64,7 +65,7 @@ export function InventoryManager({ appUser, warehouses, setGlobalLoading, wareho
     let alive = true;
     const scoped = !(appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses);
     const cons = [where('stockNegative', '==', true)];
-    if (scoped) cons.push(where('warehouseId', '==', appUser?.assignedWarehouseId || 'main'));
+    if (scoped) cons.push(where('warehouseId', '==', viewWarehouseOf(appUser)));
     getDocs(query(collection(db, 'inventory'), ...cons, limit(50)))
       .then((snap) => { if (alive) setNegativeStock(snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => Number(x.quantity) < 0)); })
       .catch(() => {});
@@ -226,7 +227,7 @@ const loadItems = useCallback(async (page = 1) => {
     
     // 1️⃣ فلترة حسب الصلاحيات (المخزن المخصص للمستخدم)
     if (appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses) {
-      constraints.push(where('warehouseId', '==', appUser.assignedWarehouseId || 'main'));
+      constraints.push(where('warehouseId', '==', viewWarehouseOf(appUser)));
     }
     
     // 2️⃣ استبعاد الأصناف المحذوفة
@@ -254,7 +255,7 @@ const loadItems = useCallback(async (page = 1) => {
     // 🔎 على Turso: البحث بيتعمل على السيرفر بأي جزء من الكلمة (من غير «تحديث فهارس البحث»)
     let snap; let serverSearched = false;
     if (DB_IS_TURSO && queryTokens.length > 0 && typeof FS.tursoSearch === 'function') {
-      const own = appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses ? (appUser.assignedWarehouseId || 'main') : '';
+      const own = appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses ? (viewWarehouseOf(appUser)) : '';
       snap = { docs: await FS.tursoSearch('inventory', debouncedSearch, { limit: 200, warehouseId: own }) };
       serverSearched = true;
     } else {
@@ -326,7 +327,7 @@ const loadTotalCount = useCallback(async () => {
   try {
     let constraints = [];
     if (appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses) {
-      constraints.push(where('warehouseId', '==', appUser.assignedWarehouseId || 'main'));
+      constraints.push(where('warehouseId', '==', viewWarehouseOf(appUser)));
     }
     constraints.push(where('isDeleted', '==', false));
     const queryTokens = buildQueryTokens(debouncedSearch);
@@ -763,7 +764,7 @@ useEffect(() => {
     setGlobalLoading(true);
     try {
       const base = [where('isDeleted', '==', false)];
-      if (!canPickAnyWarehouse) base.unshift(where('warehouseId', '==', appUser.assignedWarehouseId || 'main'));
+      if (!canPickAnyWarehouse) base.unshift(where('warehouseId', '==', viewWarehouseOf(appUser)));
       const all = []; let cursor = null;
       for (;;) {
         const c = [...base, orderBy('__name__'), limit(1000)];

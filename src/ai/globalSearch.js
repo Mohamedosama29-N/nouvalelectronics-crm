@@ -1,5 +1,7 @@
 // 🔎 بحث موحّد في السيستم كله (تذاكر، عملاء، أصناف، فواتير) — بنفس searchTokens
 // المستخدمة في الشاشات، وبنفس صلاحيات المستخدم (الفرع يشوف فرعه بس).
+import { viewWarehouseOf } from '../utils/branch';
+import { DB_IS_TURSO } from '../utils/serverSession';
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { buildQueryTokens, normalizePhone } from '../utils/search';
@@ -8,7 +10,7 @@ import { statusLabel } from './ticketAssist';
 
 const can = (user, perm) => user?.role === 'admin' || user?.permissions?.[perm] === true;
 const seeAll = (user) => user?.role === 'admin' || user?.permissions?.viewAllWarehouses;
-const own = (user) => user?.assignedWarehouseId || 'main';
+const own = (user) => viewWarehouseOf(user);
 
 export const ticketNumberVariants = (v) => {
   const raw = String(v || '').trim();
@@ -39,7 +41,8 @@ export async function searchEverywhere(text, user) {
   if (q.type === 'empty') return [];
   const tasks = [];
   const tCol = collection(db, 'tickets');
-  const ticketScope = seeAll(user) ? [] : [where('assignedCenter', '==', own(user))];
+  // على Turso السيرفر بيحدد التذاكر المسموحة (فرعك + اللي عليك كفني/مركز + اللي عملتها)
+  const ticketScope = seeAll(user) || DB_IS_TURSO ? [] : [where('assignedCenter', '==', own(user))];
 
   if (can(user, 'manageTickets')) {
     if (q.type === 'ticket' || (q.type === 'search' && /\d/.test(q.value) && q.value.length <= 12)) {

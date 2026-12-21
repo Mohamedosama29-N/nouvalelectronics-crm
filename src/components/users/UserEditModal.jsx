@@ -101,7 +101,17 @@ export function UserEditModal({ ctx }) {
                        <option value={NO_BRANCH}>{NO_BRANCH_LABEL} — مش تابع لأي فرع</option>
                     </select>
                     {editingUser.assignedWarehouseId === NO_BRANCH && (
-                      <p className="text-[11px] text-amber-600 mt-1">مش هيشوف مخزون أو مبيعات أي فرع. لو هيضيف قطع غيار فعّل له «مالوش مخزن» عشان يطلبها من مخزن الطلبات.</p>
+                      <>
+                        <label className="mt-2 flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                          <input type="checkbox" className="w-4 h-4 accent-teal-600"
+                            checked={!!editingUser.permissions?.viewMainWarehouse}
+                            onChange={e => setEditingUser({...editingUser, permissions: {...(editingUser.permissions || {}), viewMainWarehouse: e.target.checked}})} />
+                          يشوف بيانات المخزن الرئيسي (عرض بس)
+                        </label>
+                        <p className="text-[11px] text-amber-600 mt-1">{editingUser.permissions?.viewMainWarehouse
+                          ? 'هيشوف مخزون وفواتير وتذاكر المخزن الرئيسي، بس مايقدرش يبيع أو يصرف قطع منه — أي قطعة لازم طلب تحويل.'
+                          : 'مش هيشوف مخزون أو مبيعات أي فرع (هيشوف التذاكر اللي عليه بس). أي قطعة غيار لازم يطلبها بطلب تحويل.'}</p>
+                      </>
                     )}
                   </div>
                   <div>

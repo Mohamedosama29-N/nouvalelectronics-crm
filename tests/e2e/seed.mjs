@@ -33,6 +33,11 @@ await importDocs(c, [
   emp('admin', 'مدير النظام', 'admin@test.local', 'admin', 'main'),
   emp('cashier', 'كاشير المعادي', 'cashier@test.local', 'sales', 'b1', { viewPOS: true, makeSale: true, viewCustomers: true, viewInvoices: true }),
   emp('tech', 'فني بدون مخزن', 'tech@test.local', 'technician', '__none__', { requestPartsOnly: true, viewCustomers: false, viewTransfers: true, viewPOS: true, makeSale: true, manageTickets: true, viewTickets: true }),
+  // 🆕 «بدون فرع»: مركز صيانة (بيشوف تذاكر مركزه) + موظف معاه «يشوف المخزن الرئيسي»
+  { ...emp('center', 'احمد علي', 'center@test.local', 'maintenance_center', '__none__', { viewTickets: true }), data: { ...emp('center', 'احمد علي', 'center@test.local', 'maintenance_center', '__none__', { viewTickets: true }).data, maintenanceCenter: 'مركز المعادي' } },
+  emp('nbmain', 'موظف بدون فرع', 'nbmain@test.local', 'sales', '__none__', { viewMainWarehouse: true, viewPOS: true, viewInvoices: true, viewInventory: true, manageTickets: true, viewTickets: true }),
+  { path: 'tickets/t2', data: { ticketNumber: 'TKT-1002', customerName: 'عميل المركز', customerPhone: '01011112222', status: 'pending', assignedCenter: 'b1', assignedMaintenanceCenter: 'مركز المعادي', spareParts: [], history: [], totalCost: 0, totalPaid: 0, createdAt: ts(now - 86400000), updatedAt: ts(now - 3600000) } },
+  { path: 'transactions/s1', data: { type: 'sell', invoiceNumber: 'INV-MAIN-1', warehouseId: 'main', customerName: 'عميل الرئيسي', finalTotal: 500, totalPaid: 500, remaining: 0, paymentStatus: 'paid', paymentMethod: 'cash', items: [{ name: 'غطاء غلاية', serialNumber: '920', quantity: 1, price: 500 }], timestamp: ts(now - 86400000 * 3) } },
   emp('wh', 'أمين المخزن الرئيسي', 'wh@test.local', 'main_warehouse_manager', 'main'),
   inv('i1', 'غطاء غلاية', '920', 'main', 10, 120, 60),
   inv('i2', 'موتور غسالة', '4403', 'main', 5, 900, 600),

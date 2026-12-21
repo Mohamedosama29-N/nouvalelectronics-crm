@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { NO_BRANCH, NO_BRANCH_LABEL } from '../../utils/branch';
 import {
   collection, getDocs, query, where, orderBy, limit, startAfter, doc, runTransaction, serverTimestamp
@@ -144,7 +145,7 @@ export function InvoicesManager({ systemSettings, appUser }) {
         const canViewAllInvoices = appUser.role === 'admin' || appUser.permissions?.viewAllInvoices === true;
         
         if (!canViewAllInvoices) {
-          constraints.push(where('warehouseId', '==', appUser.assignedWarehouseId || 'main'));
+          constraints.push(where('warehouseId', '==', viewWarehouseOf(appUser)));
         }
 
         if (isNextPage && lastDocRef.current) {

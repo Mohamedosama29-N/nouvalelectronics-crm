@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { transactionsBetween, wholeCollection } from '../../data/mirror';
 import { TrendingUp, TrendingDown, Minus, Loader2, Download, Sparkles, PackageX, AlertTriangle, Clock, Archive, ShoppingCart } from 'lucide-react';
 import { buildForecast } from '../../ai/stockForecast';
@@ -30,7 +31,7 @@ const cache = new Map(); // key -> { at, inventory, txs }
 /** @param {Record<string, any>} props */
 export function StockForecastPanel({ appUser, warehouseMap = {} }) {
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
-  const own = appUser?.assignedWarehouseId || 'main';
+  const own = viewWarehouseOf(appUser);
   const [warehouse, setWarehouse] = useState(seeAll ? 'all' : own);
   const [days, setDays] = useState(30);
   const [leadDays, setLeadDays] = useState(7);

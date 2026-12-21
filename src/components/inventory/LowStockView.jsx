@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import {
   collection, getDocs, query, where
 } from 'firebase/firestore';
@@ -52,7 +53,7 @@ export function LowStockView({ lowStockItems = [], appUser, warehouseMap, system
         if(
           appUser.role !== 'admin' &&
           !appUser.permissions?.viewAllWarehouses &&
-          data.warehouseId !== (appUser.assignedWarehouseId || 'main')
+          data.warehouseId !== (viewWarehouseOf(appUser))
         ){
           return;
         }

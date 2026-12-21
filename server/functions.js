@@ -1,5 +1,6 @@
 // ⚙️ وظايف السيرفر (بدل Firebase Cloud Functions): POST /api/fn  { name, data }
 // الدخول، الباسورد، التحقق بخطوتين، الفاتورة الإلكترونية ETA، النسخ الاحتياطية، سجل التعديلات.
+import { viewWarehouseOf } from '../src/utils/branch.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { commit, DbError, ensureSchema, findDocs, kvDel, kvGet, kvSet, readDoc } from './dbCore.js';
 import { connection, fail, ok, sessionEmployee } from './handler.js';
@@ -44,7 +45,7 @@ async function healPayments(c) {
   try { await repairTicketPayments(c); } catch (e) { console.error('[repairTicketPayments]', e); lastHeal = 0; }
 }
 
-const scopeWh = (emp) => (emp?.role === 'admin' || emp?.permissions?.viewAllWarehouses ? null : (emp?.assignedWarehouseId || 'main'));
+const scopeWh = (emp) => (emp?.role === 'admin' || emp?.permissions?.viewAllWarehouses ? null : viewWarehouseOf(emp));
 
 function cairoWorkHours(emp, now = new Date()) {
   const from = emp?.limits?.workFrom; const to = emp?.limits?.workTo;

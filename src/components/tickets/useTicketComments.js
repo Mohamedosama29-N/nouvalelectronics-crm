@@ -1,4 +1,5 @@
 import { getTicketSLAInfo } from '../../utils/ticketHelpers';
+import { DB_IS_TURSO } from '../../utils/serverSession';
 import { TICKET_STATUSES } from '../../constants/tickets';
 import { formatDate } from '../../utils/format';
 import { buildQueryTokens, normalizeSearch } from '../../utils/search';
@@ -95,7 +96,7 @@ export function useTicketComments(ctx) {
 
       for (let i = 0; i < MAX_BATCHES; i++) {
         let constraints = [orderBy('updatedAt', 'desc')];
-        if (!canViewAllTickets) {
+        if (!canViewAllTickets && !DB_IS_TURSO) { // على Turso السيرفر بيحدد المسموح
           constraints.push(where('assignedCenter', '==', appUser.assignedWarehouseId || 'main'));
         }
         if (filterStatus !== 'all') constraints.push(where('status', '==', filterStatus));

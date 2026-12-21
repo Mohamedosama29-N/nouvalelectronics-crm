@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { collection, getDocs, getDoc, doc, updateDoc, query, where, serverTimestamp, orderBy, increment, limit, runTransaction, writeBatch } from 'firebase/firestore';
 import { requirePerm } from '../../utils/permissions';
 import {
@@ -71,7 +72,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
       
       // ✅ التحكم في البيانات حسب صلاحيات المستخدم
       if (appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses) {
-        constraints.push(where('fromWarehouse', '==', appUser.assignedWarehouseId || 'main'));
+        constraints.push(where('fromWarehouse', '==', viewWarehouseOf(appUser)));
       }
       
       constraints.push(orderBy('createdAt', 'desc'));

@@ -4,6 +4,8 @@ export const USERS = {
   admin: 'admin@test.local',
   cashier: 'cashier@test.local',
   tech: 'tech@test.local', // بدون فرع + مالوش مخزن
+  center: 'center@test.local', // مركز صيانة بدون فرع
+  nbmain: 'nbmain@test.local', // بدون فرع + يشوف المخزن الرئيسي
   wh: 'wh@test.local',
   badr: 'badr@test.local', // مسؤول مخزن بدر (مخزن طلبات القطع)
 };

@@ -4,6 +4,7 @@
 //   TURSO_AUTH_TOKEN     توكن الداتا بيز من Turso
 //   SESSION_SECRET       (اختياري) مفتاح توقيع جلسات الدخول — لو مش موجود بيتعمل من TURSO_AUTH_TOKEN
 //   FIREBASE_SERVICE_ACCOUNT (اختياري) JSON حساب الخدمة — لإشعارات الموبايل (Push)
+import { viewWarehouseOf } from '../src/utils/branch.js';
 import { changes, commit, DbError, ensureSchema, getDocs, kvGet, kvSet, runAggregate, runQuery, topColl } from './dbCore.js';
 import { createHash } from 'node:crypto';
 import { createTursoClient } from './turso.js';
@@ -36,7 +37,7 @@ export function readScope(emp) {
   if (!emp || emp.role === 'admin' || ['accountant', 'call_center'].includes(emp.role)) return null;
   const p = emp.permissions || {};
   if (p.viewAllWarehouses || p.viewAllInvoices || p.viewFinance || p.manageFinance) return null;
-  return emp.assignedWarehouseId || 'main';
+  return viewWarehouseOf(emp); // «بدون فرع» + «يشوف المخزن الرئيسي» → الرئيسي (قراءة بس)
 }
 // 🛡️ التذاكر: تذاكر فرعك + أي تذكرة متسجلة عليك (كفني أو كمركز صيانة أو انت اللي عملتها) — نفس اللي
 // شاشة التذاكر بتعرضه، بس دلوقتي متطبّق على السيرفر (قبل كده أي موظف يقدر يسحب تذاكر وتليفونات كل الفروع).
@@ -44,7 +45,7 @@ export function ticketScope(emp) {
   if (!emp || emp.role === 'admin' || ['call_center', 'accountant'].includes(emp.role)) return null;
   const p = emp.permissions || {};
   if (p.viewAllTickets || p.viewAllWarehouses) return null;
-  const any = [['assignedCenter', emp.assignedWarehouseId || 'main', true], ['createdBy', emp.id]];
+  const any = [['assignedCenter', viewWarehouseOf(emp), true], ['createdBy', emp.id]];
   if (emp.name) any.push(['assignedTechnician', emp.name]);
   if (emp.maintenanceCenter) any.push(['assignedMaintenanceCenter', emp.maintenanceCenter]);
   if (emp.role === 'maintenance_center' && emp.name) any.push(['assignedMaintenanceCenter', emp.name]);

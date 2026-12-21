@@ -2,6 +2,7 @@
 // الأرقام نفسها عمرها ما بتيجي من الذكاء الاصطناعي: هو بس بيفهم السؤال،
 // والسيستم بيحسب الرقم من قاعدة البيانات. فمفيش أرقام متألّفة.
 // فيه كمان محلّل محلي بالكلمات المفتاحية بيشتغل من غير أي ذكاء اصطناعي.
+import { viewWarehouseOf } from '../utils/branch';
 import { normalizeArabic } from './ticketAssist';
 import { toLatinDigits } from './redact';
 import { ymdLocal } from '../utils/localDate';
@@ -235,7 +236,7 @@ export function enforceScope(intent, user) {
   if (!intent) return intent;
   const all = user?.role === 'admin' || user?.permissions?.viewAllWarehouses;
   if (all) return intent;
-  return { ...intent, warehouseId: user?.assignedWarehouseId || 'main', groupBy: 'none', scoped: true };
+  return { ...intent, warehouseId: viewWarehouseOf(user), groupBy: 'none', scoped: true };
 }
 
 const fmtMoney = (n) => `${Math.round(Number(n) || 0).toLocaleString('en-US')} ج`;

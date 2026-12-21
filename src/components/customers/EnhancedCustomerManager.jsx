@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import {
   collection, addDoc, getDocs, getDoc, doc, query, where, serverTimestamp, orderBy, onSnapshot, limit, writeBatch, startAfter
 } from 'firebase/firestore';
@@ -136,7 +137,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
 
     // ✅ التحكم في البيانات حسب صلاحيات المستخدم
     if (appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses) {
-      constraints.push(where('warehouseId', '==', appUser.assignedWarehouseId || 'main'));
+      constraints.push(where('warehouseId', '==', viewWarehouseOf(appUser)));
     }
 
     const custQueryTokens = buildQueryTokens(debouncedSearch);

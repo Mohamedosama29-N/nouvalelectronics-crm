@@ -2,7 +2,7 @@
 // 🛡️ قواعد الصلاحيات على السيرفر. الشاشات بتخفي الأزرار، لكن هنا بنمنع فعلاً:
 // محدش يقدر يعدّل صلاحياته، أو يمسح من غير صلاحية، حتى لو عدّل في المتصفح.
 import { DbError, readDoc, topColl } from './dbCore.js';
-import { canApprovePartsRequest } from '../src/utils/partsRules.js';
+import { canApprovePartsRequest, mustRequestParts } from '../src/utils/partsRules.js';
 
 // صفحات عامة من غير دخول (تقييم العميل، الحجز أونلاين)
 // 🛠️ ticketTracking/<token>: صفحة «تابع تذكرتك» للعميل — كانت مرفوضة على Turso (اللينك اللي بيتبعت للعميل مكانش بيفتح خالص).
@@ -94,7 +94,8 @@ export function makeAuthorizer(emp) {
       if (coll === 'warehouses' && !can('manageWarehouses')) deny('مش عندك صلاحية إدارة الفروع');
       const isCreate = segs.length === 2 && w.type !== 'delete' && !before(w.path);
       // 📦 الموظف «مالوش مخزن»: مايقدرش يحرّك المخزون بنفسه (لا بيع ولا صرف على تذكرة) — لازم طلب من المخزن الرئيسي
-      if (coll === 'inventory' && !admin && p.requestPartsOnly === true) deny('مالكش مخزن — اطلب القطع من المخزن الرئيسي');
+      // (و«بدون فرع» نفس الحكم حتى لو معاه «يشوف المخزن الرئيسي» — دي عرض بس)
+      if (coll === 'inventory' && !admin && mustRequestParts(emp)) deny('مالكش مخزن — اعمل طلب تحويل للقطع');
       // 🛡️ الفاتورة بعد ما تتعمل: غير الأدمن يقدر يسجّل دفعات عليها بس — مش يغيّر إجماليها أو أصنافها
       // (قبل كده أي موظف مسجّل دخول يقدر يعدّل finalTotal لفاتورة من المتصفح والتقارير تتغير)
       if (coll === 'transactions' && segs.length === 2 && !admin && !isCreate && w.type !== 'delete') {

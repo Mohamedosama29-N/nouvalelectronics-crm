@@ -3,6 +3,7 @@
 //   { kpis, charts, table: { headers, rows }, notes }
 // الواجهة (ModuleReport) بتشترك في المصادر لحظياً وتعيد استدعاء build كل ما البيانات تتغير.
 
+import { viewWarehouseOf } from './branch';
 import { TICKET_STATUSES, TICKET_TERMINAL_STATUSES } from '../constants/tickets';
 import { USER_ROLES } from '../constants/roles';
 import { ticketDue } from './ticketTotals';
@@ -460,7 +461,7 @@ export function makeReportContext({ user, warehouses = [], rangeDays = 30, now =
   const names = new Map(warehouses.map((w) => [w.id, w.name]));
   return {
     now, rangeDays, user, systemSettings, warehouses, isScoped, getSLAInfo,
-    scopeWarehouse: user?.assignedWarehouseId || 'main',
+    scopeWarehouse: viewWarehouseOf(user),
     scope: (wid) => canSeeWarehouse(user, wid),
     warehouseName: (id) => names.get(id) || id,
     canSeeValue: user?.role === 'admin' || !!user?.permissions?.viewInventoryValue

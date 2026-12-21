@@ -109,6 +109,7 @@ export const ALL_PERMISSIONS = [
   { key: 'viewWarehouses', label: 'عرض الفروع', category: 'فروع' },
   { key: 'manageWarehouses', label: 'إدارة الفروع', category: 'فروع' },
   { key: 'viewAllWarehouses', label: 'رؤية كل الفروع', category: 'فروع' },
+  { key: 'viewMainWarehouse', label: 'يشوف بيانات المخزن الرئيسي — عرض بس (للي «بدون فرع»)', category: 'فروع' },
   { key: 'assignUsersToWarehouse', label: 'تعيين مستخدمين للفرع', category: 'فروع' },
   
   // مستخدمين

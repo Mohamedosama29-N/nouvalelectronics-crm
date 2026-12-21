@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import {
   collection, addDoc, getDocs, doc, deleteDoc, query, where, serverTimestamp, limit
 } from 'firebase/firestore';
@@ -42,7 +43,7 @@ export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
       
       // ✅ التحكم في البيانات حسب صلاحيات المستخدم
       if (appUser.role !== 'admin' && !appUser.permissions?.viewAllWarehouses) {
-        q = query(q, where('warehouseId', '==', appUser.assignedWarehouseId || 'main'));
+        q = query(q, where('warehouseId', '==', viewWarehouseOf(appUser)));
       }
       
       const snap = await getDocs(q);

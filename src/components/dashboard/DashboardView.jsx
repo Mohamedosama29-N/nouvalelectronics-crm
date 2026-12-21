@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
+import { DB_IS_TURSO } from '../../utils/serverSession';
 import {
   Package,
   Receipt,
@@ -114,7 +116,7 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
   const [chartType, setChartType] = useState('sales');
 
   const isScoped = !(appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses);
-  const scopeWarehouse = appUser?.assignedWarehouseId || 'main';
+  const scopeWarehouse = viewWarehouseOf(appUser);
   const warehouseName = (id) => warehouses.find(w => w.id === id)?.name || id;
 
   // 🎛️ تخصيص الداشبورد: ترتيب وإظهار/إخفاء العناصر حسب إعدادات المستخدم
@@ -160,20 +162,23 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
 
   // فلترة المخازن (على العميل عشان نتجنب Composite Indexes)
   const inScope = (wid) => (isScoped ? canSeeWarehouse(appUser, wid) : (selectedWarehouse === 'all' || wid === selectedWarehouse));
+  // التذاكر على Turso السيرفر بيرجّع المسموح بس (فرعك + اللي عليك كفني/مركز + اللي عملتها) — فلترة الفرع هنا
+  // كانت بتصفّر لوحة مركز الصيانة «بدون فرع»
+  const ticketInScope = (t) => (isScoped && DB_IS_TURSO ? true : inScope(ticketWarehouseOf(t)));
   const txs = useMemo(() => (data.transactions || []).filter(t => inScope(t.warehouseId)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data.transactions, selectedWarehouse, isScoped, appUser]);
   const tickets = useMemo(() => {
     const byId = new Map();
     [...(data.ticketsOpen || []), ...(data.ticketsRecent || [])].forEach(t => byId.set(t.id, t));
-    return [...byId.values()].filter(t => inScope(ticketWarehouseOf(t)));
+    return [...byId.values()].filter(ticketInScope);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.ticketsOpen, data.ticketsRecent, selectedWarehouse, isScoped, appUser]);
   // كل التذاكر اللي ممكن يكون عليها فلوس اتقبضت أو قطع اتصرفت في الفترة (من غير تكرار)
   const moneyTickets = useMemo(() => {
     const byId = new Map();
     [...(data.ticketsOpen || []), ...(data.ticketsRecent || []), ...(data.ticketsTouched || [])].forEach(t => byId.set(t.id, t));
-    return [...byId.values()].filter(t => inScope(ticketWarehouseOf(t)));
+    return [...byId.values()].filter(ticketInScope);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.ticketsOpen, data.ticketsRecent, data.ticketsTouched, selectedWarehouse, isScoped, appUser]);
   const maint = useMemo(() => buildMaintenanceStats(moneyTickets), [moneyTickets]);
@@ -214,7 +219,7 @@ export function DashboardView({ appUser, warehouses, onNavigateToInventory, syst
     terminal: TICKET_TERMINAL_STATUSES
   }), [tickets, systemSettings]);
   const openByStatus = useMemo(() => countBy(
-    (data.ticketsOpen || []).filter(t => inScope(ticketWarehouseOf(t))),
+    (data.ticketsOpen || []).filter(ticketInScope),
     t => t.status, st => TICKET_STATUSES.find(x => x.value === st)?.label || st
   ),
   // eslint-disable-next-line react-hooks/exhaustive-deps

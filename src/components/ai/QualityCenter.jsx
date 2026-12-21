@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { ticketsUpdatedSince } from '../../data/mirror';
 import { Award, Loader2, RefreshCw, Clock, Repeat, Bug, Smile, Users, FileText, Printer, Sparkles, Wand2, TrendingUp, AlertTriangle } from 'lucide-react';
 import { loadOpenTickets } from '../../ai/ticketPool';
@@ -80,7 +81,7 @@ function ScoreTable({ rows, nameLabel, extra }) {
 export function QualityCenter({ appUser, warehouses = [], systemSettings }) {
   const now = new Date();
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
-  const own = appUser?.assignedWarehouseId || 'main';
+  const own = viewWarehouseOf(appUser);
   const [tab, setTab] = useState('overview');
   const [dim, setDim] = useState('mcenter'); // ترتيب حسب مركز الصيانة أو الفرع
   const [from, setFrom] = useState(ymd(PRESETS[0][2](now)[0]));

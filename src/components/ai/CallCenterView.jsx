@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { ticketsUpdatedSince } from '../../data/mirror';
 import { addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { PhoneCall, Search, Loader2, Plus, Phone, ExternalLink, ClipboardList, HeartHandshake, CalendarClock, History, ShieldCheck, Save, Check, Sparkles, Megaphone, Inbox } from 'lucide-react';
@@ -229,7 +230,7 @@ function CallTab({ appUser, systemSettings, preset }) {
 /** @param {Record<string, any>} props */
 function FollowUpTab({ appUser, systemSettings }) {
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
-  const own = appUser?.assignedWarehouseId || 'main';
+  const own = viewWarehouseOf(appUser);
   const [list, setList] = useState(null);
   const [loading, setLoading] = useState(false);
   const [skip, setSkip] = useState(new Set());
@@ -318,7 +319,7 @@ function FollowUpTab({ appUser, systemSettings }) {
 /** @param {Record<string, any>} props */
 function RemindersTab({ appUser, systemSettings }) {
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
-  const own = appUser?.assignedWarehouseId || 'main';
+  const own = viewWarehouseOf(appUser);
   const [items, setItems] = useState(null);
   const [loading, setLoading] = useState(false);
   const load = async () => {
@@ -362,7 +363,7 @@ function RemindersTab({ appUser, systemSettings }) {
 /** @param {Record<string, any>} props */
 function LogTab({ appUser }) {
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
-  const own = appUser?.assignedWarehouseId || 'main';
+  const own = viewWarehouseOf(appUser);
   const [logs, setLogs] = useState(null);
   const [due, setDue] = useState([]);
   const [loading, setLoading] = useState(false);

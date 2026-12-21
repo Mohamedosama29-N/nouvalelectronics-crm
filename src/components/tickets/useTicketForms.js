@@ -102,6 +102,9 @@ export function useTicketForms(ctx) {
           newTicket.subFaultCode, newTicket.subFaultDescription, fullIssue, newTicket.notes
         ),
         assignedCenter: appUser?.assignedWarehouseId || "main",
+        // 🛠️ موظف مركز صيانة بيعمل تذكرة: تتسجل على مركزه تلقائياً (من غيرها التذكرة كانت تتوه:
+        // «بدون فرع» ومن غير مركز، فمحدش غيره يشوفها في بوابة المركز ولا تقارير المراكز)
+        assignedMaintenanceCenter: newTicket.assignedMaintenanceCenter || appUser?.maintenanceCenter || '',
         // 🛠️ FIX: كانت مثبتة على مصفوفة فاضية دايمًا - يعني مستحيل تحدد
         // قطع غيار وانت بتنشئ التذكرة، لازم تستنى لحد ما تتحفظ وتفتحها تاني.
         spareParts: directParts.map((part) => { const clean = { ...part }; delete clean.autoLinkedFrom; delete clean.autoLinkedExtra; return clean; }),

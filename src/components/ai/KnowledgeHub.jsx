@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { viewWarehouseOf } from '../../utils/branch';
 import { addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Brain, Search, BookOpen, TrendingUp, ShieldAlert, Smile, Loader2, Sparkles, Plus, Save, Archive, RefreshCw, Phone, ExternalLink, Pencil } from 'lucide-react';
 import { db } from '../../firebase/config';
@@ -26,7 +27,7 @@ function usePool(appUser) {
     let alive = true;
     loadRecentTickets(800).then((p) => {
       if (!alive) return;
-      const mine = appUser?.assignedWarehouseId || 'main';
+      const mine = viewWarehouseOf(appUser);
       setPool(seeAll(appUser) ? p : p.filter((t) => (t.warehouseId || t.assignedCenter || 'main') === mine));
     }).catch(() => alive && setPool([]));
     return () => { alive = false; };
@@ -200,7 +201,7 @@ function KbTab({ appUser, systemSettings }) {
 function ForecastTab({ appUser, warehouses }) {
   const [tickets, setTickets] = useState(null);
   const [stale, setStale] = useState(null);
-  const [wh, setWh] = useState(seeAll(appUser) ? 'all' : appUser?.assignedWarehouseId || 'main');
+  const [wh, setWh] = useState(seeAll(appUser) ? 'all' : viewWarehouseOf(appUser));
   const [now] = useState(() => new Date());
   const [reload, setReload] = useState(0);
   useEffect(() => {
