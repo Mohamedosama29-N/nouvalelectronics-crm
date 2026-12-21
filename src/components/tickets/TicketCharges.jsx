@@ -16,6 +16,7 @@ const chargesOf = (t) => ({
   taxOnFees: !!t?.taxOnFees,
 });
 
+/** @param {Record<string, any>} props */
 export function TicketCharges({ ticket, systemSettings = {}, appUser, onSaved }) {
   // المسودة بترجع لحالة التذكرة لما التذكرة نفسها تتغير (تذكرة تانية، أو حد تاني عدّل الحساب)
   const sig = `${ticket?.id}|${JSON.stringify(chargesOf(ticket))}`;
@@ -150,7 +151,7 @@ export function TicketCharges({ ticket, systemSettings = {}, appUser, onSaved })
         <div className="bg-emerald-50 dark:bg-emerald-900/30 rounded-xl p-3"><p className="text-[11px] text-slate-500">المدفوع</p><b className="text-lg">{fmt(paid)} ج</b></div>
         <div className="bg-amber-50 dark:bg-amber-900/30 rounded-xl p-3"><p className="text-[11px] text-slate-500">المتبقي</p><b className="text-lg">{fmt(remaining)} ج</b></div>
       </div>
-      {paid > preview.grandTotal + 0.01 && <p className="text-xs text-rose-600">⚠️ العميل دافع {fmt(paid - preview.grandTotal)} ج زيادة عن الإجمالي.</p>}
+      {paid > preview.grandTotal + 0.01 && <p className="text-xs text-rose-600">العميل دافع {fmt(paid - preview.grandTotal)} ج زيادة عن الإجمالي.</p>}
 
       {!locked && (
         <button type="button" disabled={!dirty || saving} onClick={save}

@@ -23,13 +23,14 @@ const inp = 'border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
 const th = 'p-2 text-[11px] text-slate-500 font-bold text-right';
 const td = 'p-2 text-xs';
-const fmt = (d) => (d ? d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-const money = (n) => `${Math.round(Number(n) || 0).toLocaleString()} ج`;
+const fmt = (d) => (d ? d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const money = (n) => `${Math.round(Number(n) || 0).toLocaleString('en-US')} ج`;
 const ymNow = () => new Date().toISOString().slice(0, 7);
 const isManager = (u) => u?.role === 'admin' || u?.role === 'main_warehouse_manager' || u?.permissions?.approvePartRequests;
 
+/** @returns {[any, any, any]} */
 const useList = (coll, deps = []) => {
-  const [state, setState] = useState({ items: null, loading: false });
+  const [state, setState] = useState(/** @type {Record<string, any>} */ ({ items: null, loading: false }));
   const load = async () => {
     setState((s) => ({ ...s, loading: true }));
     try {
@@ -47,12 +48,13 @@ const advance = async (coll, item, status, by, extra = {}) => {
 };
 
 // ---------------------------------------------------------------- المراكز والمستحقات (19/21/23)
+/** @param {Record<string, any>} props */
 function CentersTab({ systemSettings, appUser }) {
   const centers = centersFromSettings(systemSettings);
   const [open, setOpen] = useState(null);
   const [month, setMonth] = useState(ymNow());
   const [dues, setDues] = useState(null);
-  const [paid, setPaid] = useState({});
+  const [paid, setPaid] = useState(/** @type {Record<string, any>} */ ({}));
   const [busy, setBusy] = useState(false);
   useEffect(() => { loadOpenTickets().then((l) => setOpen({ list: l, at: Date.now() })).catch(() => setOpen({ list: [], at: Date.now() })); }, []);
   const sla = systemSettings?.ticketSLA || { high: 4, medium: 24, low: 72 };
@@ -105,12 +107,12 @@ function CentersTab({ systemSettings, appUser }) {
                 <div className="flex justify-between"><b className="text-sm">{r.name}</b><span className="text-xs text-slate-500">{r.open} مفتوحة{r.capacity ? ` / ${r.capacity}` : ''}</span></div>
                 {full !== null && <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-700 mt-2 overflow-hidden"><div className={`h-full ${full >= 1 ? 'bg-rose-500' : full >= 0.75 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, full * 100)}%` }} /></div>}
                 {r.overdue > 0 && <p className="text-[11px] text-rose-600 mt-1">{r.overdue} متأخرة عن الـ SLA</p>}
-                {r.governorates?.length > 0 && <p className="text-[10px] text-slate-400 mt-1">بيغطي: {r.governorates.join('، ')}</p>}
+                {r.governorates?.length > 0 && <p className="text-[11px] text-slate-400 mt-1">بيغطي: {r.governorates.join('، ')}</p>}
               </div>
             );
           })}
         </div>
-        <p className="text-[10px] text-slate-400 mt-2">التغطية والطاقة والمستحقات بتتظبط من الإعدادات ← مراكز الصيانة. ترتيب أداء المراكز في التقارير ← الجودة والمراكز.</p>
+        <p className="text-[11px] text-slate-400 mt-2">التغطية والطاقة والمستحقات بتتظبط من الإعدادات ← مراكز الصيانة. ترتيب أداء المراكز في التقارير ← الجودة والمراكز.</p>
       </div>
       <div className={card}>
         <div className="flex flex-wrap items-end gap-2 mb-3">
@@ -133,10 +135,11 @@ function CentersTab({ systemSettings, appUser }) {
 }
 
 // ---------------------------------------------------------------- طلبات القطع (42 + 44)
+/** @param {Record<string, any>} props */
 function PartsTab({ appUser }) {
   const [{ items, loading }, load, patch] = useList('partRequests');
   const [filter, setFilter] = useState('active');
-  const [stock, setStock] = useState({});
+  const [stock, setStock] = useState(/** @type {Record<string, any>} */ ({}));
   const by = appUser?.name || '';
   const list = (items || []).filter((r) => (filter === 'active' ? ['pending', 'approved', 'shipped'].includes(r.status) : filter === 'all' ? true : r.status === filter));
 
@@ -209,7 +212,7 @@ function PartsTab({ appUser }) {
             <div className="text-xs">
               <p className="text-sm font-black"><button type="button" onClick={() => requestNavigation('tickets', { kind: 'ticket', id: r.ticketId })} className="text-teal-700 hover:underline">{r.ticketNumber}</button> · {r.device} <span className="font-normal text-slate-500">· {r.center || r.branch}</span></p>
               <p className="text-slate-600 dark:text-slate-300">{r.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}</p>
-              <p className="text-[10px] text-slate-400">{fmt(toDate(r.createdAt))} · {r.requestedBy} · من مخزن {r.fromWarehouse}{r.note ? ` · ${r.note}` : ''}</p>
+              <p className="text-[11px] text-slate-400">{fmt(toDate(r.createdAt))} · {r.requestedBy} · من مخزن {r.fromWarehouse}{r.note ? ` · ${r.note}` : ''}</p>
               {stock[r.id] && <p className="text-[11px] mt-1">{stock[r.id].map((x) => <span key={x.name} className={`mr-2 ${x.qty ? 'text-emerald-600' : 'text-rose-600 font-bold'}`}>{x.name}: {x.qty ? `متوفر (${x.where.join('، ')})` : 'مش موجود في أي مخزن'}</span>)}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -221,12 +224,13 @@ function PartsTab({ appUser }) {
           </div>
         </div>
       ))}
-      <p className="text-[10px] text-slate-400">الطلبات بتتعمل من جوه التذكرة (المركز وقطع الغيار ← طلب قطع). نقل القطعة لمخزن الفرع بيتعمل بتحويل مخزني بالكود، ولما تضغط «المركز استلم» القطع المربوطة (🔗) بتتضاف على التذكرة وتتخصم من مخزن الفرع لوحدها.</p>
+      <p className="text-[11px] text-slate-400">الطلبات بتتعمل من جوه التذكرة (المركز وقطع الغيار ← طلب قطع). نقل القطعة لمخزن الفرع بيتعمل بتحويل مخزني بالكود، ولما تضغط «المركز استلم» القطع المربوطة () بتتضاف على التذكرة وتتخصم من مخزن الفرع لوحدها.</p>
     </div>
   );
 }
 
 // ---------------------------------------------------------------- القطع التالفة (43)
+/** @param {Record<string, any>} props */
 function DefectiveTab({ appUser }) {
   const [{ items, loading }, load, patch] = useList('defectiveParts');
   const by = appUser?.name || '';
@@ -264,9 +268,10 @@ function DefectiveTab({ appUser }) {
 }
 
 // ---------------------------------------------------------------- مطالبات المصنع (46)
+/** @param {Record<string, any>} props */
 function ClaimsTab({ appUser }) {
   const [{ items, loading }, load, patch] = useList('warrantyClaims');
-  const [amounts, setAmounts] = useState({});
+  const [amounts, setAmounts] = useState(/** @type {Record<string, any>} */ ({}));
   const by = appUser?.name || '';
   const totals = useMemo(() => claimTotals(items || []), [items]);
   const move = async (c, status, extra = {}) => {
@@ -289,7 +294,7 @@ function ClaimsTab({ appUser }) {
           <div>
             <p className="text-sm font-black"><button type="button" onClick={() => requestNavigation('tickets', { kind: 'ticket', id: c.ticketId })} className="text-teal-700 hover:underline">{c.ticketNumber}</button> · {c.model} {c.serial && <span className="font-mono font-normal text-slate-400">{c.serial}</span>}</p>
             <p className="text-slate-600 dark:text-slate-300">{c.fault || '—'} · {(c.parts || []).map((p) => `${p.name}×${p.qty}`).join('، ') || 'من غير قطع'} · قطع {money(c.partsCost)} + مصنعية {money(c.laborCost)}</p>
-            <p className="text-[10px] text-slate-400">{c.center} · {fmt(toDate(c.createdAt))}{c.approvedAmount ? ` · معتمد ${money(c.approvedAmount)}` : ''}</p>
+            <p className="text-[11px] text-slate-400">{c.center} · {fmt(toDate(c.createdAt))}{c.approvedAmount ? ` · معتمد ${money(c.approvedAmount)}` : ''}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-700 font-bold">{CLAIM_FLOW[c.status]?.label}</span>
@@ -311,11 +316,12 @@ function ClaimsTab({ appUser }) {
 }
 
 // ---------------------------------------------------------------- فحص الضمان بالسيريال (45)
+/** @param {Record<string, any>} props */
 function WarrantyCheckTab({ appUser }) {
   const [serial, setSerial] = useState('');
   const [res, setRes] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [reg, setReg] = useState({ months: 12 });
+  const [reg, setReg] = useState(/** @type {Record<string, any>} */ ({ months: 12 }));
   const check = async (e) => {
     e?.preventDefault?.();
     const s = serial.trim();
@@ -388,6 +394,7 @@ function WarrantyCheckTab({ appUser }) {
 }
 
 // ---------------------------------------------------------------- عقود الضمان الممتد والصيانة (47)
+/** @param {Record<string, any>} props */
 function ContractsTab({ appUser, systemSettings }) {
   const [{ items, loading }, load, patch] = useList('serviceContracts');
   const [filter, setFilter] = useState('due');
@@ -445,6 +452,7 @@ function ContractsTab({ appUser, systemSettings }) {
   );
 }
 
+/** @type {any[][]} */
 const TABS = [
   ['centers', 'المراكز والمستحقات', <Building2 size={14} key="i" />], ['parts', 'طلبات القطع', <PackagePlus size={14} key="i" />],
   ['defective', 'القطع التالفة', <PackageX size={14} key="i" />], ['claims', 'مطالبات المصنع', <FileBadge size={14} key="i" />],
@@ -453,6 +461,7 @@ const TABS = [
 ];
 
 // 🏢 شبكة مراكز الصيانة
+/** @param {Record<string, any>} props */
 export function NetworkHub({ appUser, systemSettings }) {
   const [tab, setTab] = useState('centers');
   return (

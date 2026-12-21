@@ -5,7 +5,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const WARRANTY = { in_warranty: 'داخل الضمان', out_of_warranty: 'خارج الضمان', unidentified: 'غير معرّف', repair_invoice: 'فاتورة إصلاح' };
 
 export const DEFAULT_RECEIPT_TERMS = [
-  'يرجى الاحتفاظ بهذا الإيصال لاستلام الجهاز.',
+  'من فضلك احتفظ بهذا الإيصال لاستلام الجهاز.',
   'التكلفة النهائية بتتحدد بعد الفحص وبموافقة العميل.',
   'الأجهزة اللي مايتمش استلامها خلال 60 يوم من إبلاغ العميل، المركز غير مسؤول عنها.',
   'تابع حالة جهازك أونلاين بمسح الكود.',
@@ -25,9 +25,9 @@ table{width:100%;border-collapse:collapse}th{text-align:right;color:#475569;font
 .box{border:1px solid #cbd5e1;border-radius:6px;padding:6px;margin:8px 0;white-space:pre-wrap}
 .qr{text-align:center;margin:8px 0}.qr img{width:${thermal ? '120px' : '140px'}}.qr small{display:block;color:#64748b;word-break:break-all;font-size:9px}
 ol{padding-right:16px;margin:6px 0;color:#334155;font-size:${thermal ? '9px' : '11px'}}.sig{display:flex;justify-content:space-between;margin-top:18px;gap:12px}.sig div{flex:1;border-top:1px solid #94a3b8;text-align:center;padding-top:4px;font-size:10px;color:#64748b}</style></head><body>
-<div class="h"><b>${esc(company || 'مركز الصيانة')}</b>${centerName ? `<div>${esc(centerName)}</div>` : ''}${companyPhone ? `<div>☎ ${esc(companyPhone)}</div>` : ''}
-<div>إيصال استلام جهاز للصيانة</div><div class="no">${esc(ticket.ticketNumber || '')}</div><div>${esc(created.toLocaleString('ar-EG'))}</div></div>
-<table>${row('العميل', ticket.customerName)}${row('الموبايل', ticket.customerPhone)}${row('الجهاز', [ticket.device, ticket.deviceModel].filter(Boolean).join(' '))}${row('السيريال', ticket.deviceSerial)}${row('الضمان', WARRANTY[ticket.warrantyStatus] || '')}${row('المدة المتوقعة', ticket.estimatedDuration)}${row('التكلفة التقديرية', Number(ticket.estimatedCost) ? `${Number(ticket.estimatedCost).toLocaleString()} ج` : '')}</table>
+<div class="h"><b>${esc(company || 'مركز الصيانة')}</b>${centerName ? `<div>${esc(centerName)}</div>` : ''}${companyPhone ? `<div>${esc(companyPhone)}</div>` : ''}
+<div>إيصال استلام جهاز للصيانة</div><div class="no">${esc(ticket.ticketNumber || '')}</div><div>${esc(created.toLocaleString('ar-EG-u-nu-latn'))}</div></div>
+<table>${row('العميل', ticket.customerName)}${row('الموبايل', ticket.customerPhone)}${row('الجهاز', [ticket.device, ticket.deviceModel].filter(Boolean).join(' '))}${row('السيريال', ticket.deviceSerial)}${row('الضمان', WARRANTY[ticket.warrantyStatus] || '')}${row('المدة المتوقعة', ticket.estimatedDuration)}${row('التكلفة التقديرية', Number(ticket.estimatedCost) ? `${Number(ticket.estimatedCost).toLocaleString('en-US')} ج` : '')}</table>
 ${ticket.issue ? `<div class="box"><b>المشكلة:</b> ${esc(ticket.issue)}</div>` : ''}
 ${qr ? `<div class="qr"><img src="${qr}" alt="QR"><small>امسح الكود لمتابعة حالة جهازك<br>${esc(trackUrl)}</small></div>` : ''}
 <ol>${terms.filter(Boolean).map((t) => `<li>${esc(t)}</li>`).join('')}</ol>

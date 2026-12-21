@@ -16,6 +16,7 @@ const ago = (d) => {
 };
 
 // 🔔 جرس الإشعارات الداخلية: ليّا باسمي، أو لدوري، أو لمركزي
+/** @param {Record<string, any>} props */
 export function NotificationBell({ appUser }) {
   const [byKey, setByKey] = useState({});
   const [open, setOpen] = useState(false);
@@ -55,7 +56,7 @@ export function NotificationBell({ appUser }) {
     <div className="relative print:hidden" ref={boxRef}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-label={`الإشعارات${unread ? ` (${unread} جديدة)` : ''}`} className="relative p-2 rounded-xl text-slate-500 hover:text-teal-600 hover:bg-slate-100 dark:hover:bg-slate-800">
         <Bell size={18} />
-        {unread > 0 && <span key={unread} className="anim-pop absolute -top-0.5 -left-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center">{unread > 9 ? '9+' : unread}</span>}
+        {unread > 0 && <span key={unread} className="anim-pop absolute -top-0.5 -left-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center justify-center">{unread > 9 ? '9+' : unread}</span>}
       </button>
       {open && (
         <div className="anim-pop absolute left-0 mt-2 w-80 max-w-[90vw] max-h-[70vh] overflow-y-auto custom-scrollbar rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-[120]" dir="rtl">
@@ -68,7 +69,7 @@ export function NotificationBell({ appUser }) {
             <button key={n.id} type="button" onClick={() => openItem(n)} className={`w-full text-right px-4 py-3 border-b border-slate-50 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 ${isUnread(n, me) ? 'bg-teal-50/60 dark:bg-teal-950/20' : ''}`}>
               <p className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-2">{isUnread(n, me) && <span className="w-2 h-2 rounded-full bg-teal-500 shrink-0" />}{n.title}</p>
               {n.body && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{n.body}</p>}
-              <p className="text-[10px] text-slate-400 mt-1">{ago(toDate(n.createdAt))}{n.from ? ` · ${n.from}` : ''}</p>
+              <p className="text-[11px] text-slate-400 mt-1">{ago(toDate(n.createdAt))}{n.from ? ` · ${n.from}` : ''}</p>
             </button>
           ))}
         </div>

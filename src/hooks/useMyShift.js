@@ -3,6 +3,7 @@ import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
 // وردية الموظف المفتوحة حاليًا (undefined = لسه بيحمّل، null = مفيش)
+/** @returns {[any, any]} */
 export function useMyShift(appUser) {
   const who = appUser?.name || appUser?.email || 'موظف';
   const [shift, setShift] = useState(undefined);

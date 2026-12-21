@@ -12,6 +12,7 @@ const LABELS = {
 const PRIORITY = { high: 'عالية', medium: 'متوسطة', low: 'منخفضة' };
 
 // 📋 لزق رسالة العميل → السيستم يملأ بيانات التذكرة
+/** @param {Record<string, any>} props */
 export function TicketIntakeAssist({ systemSettings, onApply }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -78,13 +79,13 @@ export function TicketIntakeAssist({ systemSettings, onApply }) {
               <div className="grid sm:grid-cols-2 gap-2">
                 {Object.entries(LABELS).map(([k, label]) => (
                   <div key={k} className={`text-xs rounded-lg p-2 ${result[k] ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'bg-slate-50 dark:bg-slate-900/40 opacity-60'} ${k === 'issue' ? 'sm:col-span-2' : ''}`}>
-                    <span className="block text-[10px] font-bold text-slate-500">{label}</span>
+                    <span className="block text-[11px] font-bold text-slate-500">{label}</span>
                     <span className="font-bold text-slate-800 dark:text-white break-words">{k === 'priority' ? PRIORITY[result[k]] : (result[k] || '—')}</span>
                   </div>
                 ))}
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] text-slate-400">{result.source === 'ai' ? 'الجهاز والوصف بـ Gemini، والاسم والتليفون اتطلعوا محليًا ومتبعتوش' : 'استخراج محلي — مفيش أي بيانات اتبعتت برّه السيستم'}</span>
+                <span className="text-[11px] text-slate-400">{result.source === 'ai' ? 'الجهاز والوصف بـ Gemini، والاسم والتليفون اتطلعوا محليًا ومتبعتوش' : 'استخراج محلي — مفيش أي بيانات اتبعتت برّه السيستم'}</span>
                 <button type="button" onClick={apply} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-black hover:bg-emerald-700 active:scale-95 transition-transform">
                   <Check size={14} /> املأ الفورم
                 </button>

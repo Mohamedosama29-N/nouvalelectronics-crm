@@ -9,6 +9,7 @@ const todayKey = () => ymdLocal();
 const readHidden = () => { try { return localStorage.getItem(KEY) === todayKey(); } catch { return false; } };
 
 // ☀️ الملخص الصباحي: امبارح حصل إيه، والنهارده محتاج إيه (من نفس بيانات الداشبورد)
+/** @param {Record<string, any>} props */
 export function MorningBrief({ tickets, transactions, overdueCount, atRiskCount, systemSettings, userName }) {
   const [hidden, setHidden] = useState(readHidden);
   const [aiText, setAiText] = useState('');
@@ -29,7 +30,7 @@ export function MorningBrief({ tickets, transactions, overdueCount, atRiskCount,
         temperature: 0.4,
       });
       setAiText(String(t).trim());
-    } catch (e) { setAiText(`⚠️ ${friendlyAIError(e)}`); }
+    } catch (e) { setAiText(`${friendlyAIError(e)}`); }
     finally { setBusy(false); }
   };
 

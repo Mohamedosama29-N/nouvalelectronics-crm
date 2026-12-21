@@ -9,6 +9,7 @@ const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dar
 const COLS = 7; const ROWS = 10;
 
 // 🗺️ (25) خريطة المحافظات
+/** @param {Record<string, any>} props */
 export function GovernorateMap({ systemSettings }) {
   const [tickets, setTickets] = useState(null);
   const [metric, setMetric] = useState('open');
@@ -39,7 +40,7 @@ export function GovernorateMap({ systemSettings }) {
               const v = r[metric]; const k = intensity(v, max);
               return (
                 <button key={r.gov} type="button" onClick={() => setSel(r.gov)} title={`${r.gov}: ${GEO_METRICS[metric].fmt(v ?? null)}`}
-                  className={`rounded-lg text-[10px] leading-tight p-1 font-bold border transition-transform hover:scale-105 ${sel === r.gov ? 'ring-2 ring-indigo-500' : ''} ${r.uncovered ? 'border-rose-400 border-dashed' : 'border-transparent'}`}
+                  className={`rounded-lg text-[11px] leading-tight p-1 font-bold border transition-transform hover:scale-105 ${sel === r.gov ? 'ring-2 ring-indigo-500' : ''} ${r.uncovered ? 'border-rose-400 border-dashed' : 'border-transparent'}`}
                   style={{ gridColumn: c + 1, gridRow: rr + 1, background: `rgba(13,148,136,${0.08 + k * 0.85})`, color: k > 0.5 ? '#fff' : undefined }}>
                   <span className="block truncate" dir="rtl">{r.gov}</span>
                   <span className="block text-xs">{GEO_METRICS[metric].fmt(v ?? null)}</span>

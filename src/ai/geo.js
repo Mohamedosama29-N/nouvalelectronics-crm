@@ -38,11 +38,11 @@ export function governorateStats(tickets = [], { centers = [], slaHours = { high
     if (!g) { unknown += 1; return; }
     const r = rows[g];
     const created = toDate(t.createdAt);
-    if (created && now - created <= 90 * 86400000) r.volume += 1;
+    if (created && +(now) - created <= 90 * 86400000) r.volume += 1;
     if (!TICKET_TERMINAL_STATUSES.includes(t.status)) {
       r.open += 1;
       const sla = (slaHours?.[t.priority || 'medium'] ?? 24) * 3600000;
-      if (created && now - created > sla) r.overdue += 1;
+      if (created && +(now) - created > sla) r.overdue += 1;
     } else {
       const a = analyzeTicket(t);
       if (a?.total > 0) r.durations.push(a.total / 86400000);

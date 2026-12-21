@@ -38,7 +38,7 @@ export function suggestCenters(draft, centers = [], openTickets = []) {
     if (govOk) reasons.push(`بيغطي ${draft.governorate}`);
     if (devOk) reasons.push(`متخصص في ${String(draft.device).split(/\s+/)[0]}`);
     reasons.push(c.capacity ? `الحمل ${l}/${c.capacity}` : `عليه ${l} تذكرة مفتوحة`);
-    if (full !== null && full >= 1) reasons.push('⚠️ وصل لطاقته');
+    if (full !== null && full >= 1) reasons.push('وصل لطاقته');
     return { name: c.name, score, reasons, load: l, full };
   }).sort((a, b) => b.score - a.score).slice(0, 3);
 }
@@ -61,7 +61,7 @@ export function timeByCenter(t, now = new Date()) {
 }
 
 // (23) مستحقات المراكز عن إصلاحات الضمان في فترة
-export function centerDues(tickets = [], centers = [], { from, to } = {}) {
+export function centerDues(tickets = [], centers = [], { from = undefined, to = undefined } = {}) {
   const rate = new Map(centers.map((c) => [c.name, c]));
   const m = new Map();
   tickets.forEach((t) => {
@@ -125,11 +125,11 @@ export function claimTotals(claims = []) {
 }
 
 // (45) فحص الضمان
-export function warrantyStatus({ purchaseDate, months, endDate } = {}, now = new Date()) {
+export function warrantyStatus({ purchaseDate = undefined, months = undefined, endDate = undefined } = {}, now = new Date()) {
   let end = endDate ? new Date(`${String(endDate).slice(0, 10)}T00:00:00`) : null;
   if (!end && purchaseDate && Number(months) > 0) { end = new Date(`${String(purchaseDate).slice(0, 10)}T00:00:00`); end.setMonth(end.getMonth() + Number(months)); }
   if (!end || Number.isNaN(end.getTime())) return { known: false };
-  const days = Math.ceil((end - now) / DAY);
+  const days = Math.ceil((+(+(end) - +(now))) / DAY);
   return { known: true, end, active: days >= 0, daysLeft: days };
 }
 
@@ -147,8 +147,8 @@ export function contractInfo(c, now = new Date()) {
     if (!visits.length && c.firstVisitAtStart) nextVisit = start;
     if (end && nextVisit > end) nextVisit = null;
   }
-  const daysToEnd = end ? Math.ceil((end - now) / DAY) : null;
+  const daysToEnd = end ? Math.ceil((+(+(end) - +(now))) / DAY) : null;
   const status = c.cancelled ? 'cancelled' : !end ? 'active' : daysToEnd < 0 ? 'expired' : daysToEnd <= 30 ? 'expiring' : 'active';
-  return { status, daysToEnd, nextVisit, visitsDone: visits.length, visitDue: nextVisit ? (nextVisit - now) / DAY <= 7 : false };
+  return { status, daysToEnd, nextVisit, visitsDone: visits.length, visitDue: nextVisit ? (+(+(nextVisit) - +(now))) / DAY <= 7 : false };
 }
 export const CONTRACT_STATUS = { active: 'ساري', expiring: 'قرب ينتهي', expired: 'منتهي', cancelled: 'ملغي' };

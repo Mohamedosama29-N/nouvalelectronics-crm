@@ -38,6 +38,7 @@ const GREETINGS = /^(?:\s*(?:السلام عليكم(?: ورحمه الله(?: �
 const NAME_STOP = new Set(['عندي', 'عندى', 'و', 'من', 'في', 'الجهاز', 'جهاز', 'رقمي', 'رقم', 'تليفوني', 'موبايلي', 'عميل', 'عايز', 'عاوز', 'محتاج', 'ساكن', 'من', 'الشاشه', 'الغساله', 'التلاجه', 'التكييف']);
 
 const findIn = (norm, dict) => {
+  /** @type {{ label: string, len: number } | null} */
   let best = null;
   dict.forEach(([label, words]) => words.forEach((w) => {
     const nw = normalizeArabic(w);

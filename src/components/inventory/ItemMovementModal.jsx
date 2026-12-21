@@ -7,12 +7,13 @@ import { ymdLocal } from '../../utils/localDate';
 import { DB_IS_TURSO, callServerFn } from '../../utils/serverSession';
 
 const toDate = (ts) => (ts?.toDate ? ts.toDate() : ts ? new Date(ts) : null);
-const fmt = (d) => (d ? d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '-');
+const fmt = (d) => (d ? d.toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '-');
 const ymd = (d) => ymdLocal(d);
 
 // حركة صنف واحد: مبيعات + مرتجعات فواتير + تحويلات + مرتجعات المخزن.
 // ملحوظة: مبنية على المستندات الموجودة (مفيش دفتر حركة منفصل)، فتعديلات
 // الكمية اليدوية من شاشة المخزون مش بتظهر هنا.
+/** @param {Record<string, any>} props */
 export function ItemMovementModal({ item, warehouseMap, onClose }) {
   const today = new Date();
   const [from, setFrom] = useState(ymd(new Date(today.getTime() - 90 * 86400000)));
@@ -172,7 +173,7 @@ export function ItemMovementModal({ item, warehouseMap, onClose }) {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 p-4">
           {[['مبيعات', totals.sold, 'text-rose-600'], ['مرتجع فواتير', totals.returned, 'text-emerald-600'], ['وارد (تحويل/مرتجع)', totals.inQty, 'text-emerald-600'], ['صادر (تحويل/مرتجع)', totals.outQty, 'text-rose-600']].map(([l, v, c]) => (
             <div key={l} className="bg-slate-50 dark:bg-slate-900/50 rounded-xl p-3 text-center">
-              <p className="text-[10px] font-bold text-slate-500">{l}</p>
+              <p className="text-[11px] font-bold text-slate-500">{l}</p>
               <p className={`text-xl font-black ${c}`}>{v}</p>
             </div>
           ))}
@@ -184,7 +185,7 @@ export function ItemMovementModal({ item, warehouseMap, onClose }) {
           ) : error ? (
             <p className="py-10 text-center text-sm font-bold text-rose-600">{error}</p>
           ) : rows.length === 0 ? (
-            <p className="py-10 text-center text-slate-400 font-bold">لا توجد حركة في الفترة دي</p>
+            <p className="py-10 text-center text-slate-400 font-bold">مفيش حركة في الفترة دي</p>
           ) : (
             <table className="w-full text-xs">
               <thead className="text-slate-500 border-b">
@@ -208,7 +209,7 @@ export function ItemMovementModal({ item, warehouseMap, onClose }) {
               </tbody>
             </table>
           )}
-          <p className="text-[10px] text-slate-400 mt-3">مبني على الفواتير والتحويلات والمرتجعات. تعديلات الكمية اليدوية من شاشة المخزون مش بتظهر هنا.</p>
+          <p className="text-[11px] text-slate-400 mt-3">مبني على الفواتير والتحويلات والمرتجعات. تعديلات الكمية اليدوية من شاشة المخزون مش بتظهر هنا.</p>
         </div>
       </div>
     </div>

@@ -7,6 +7,7 @@ import { EGYPT_GOVERNORATES } from '../../constants/misc';
 const inp = 'w-full border border-slate-200 rounded-xl p-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500';
 
 // 📝 صفحة عامة: "اطلب صيانة" (?book=1) — من غير تسجيل دخول
+/** @param {Record<string, any>} props */
 export default function PublicBookingPage({ source = '' }) {
   const [cfg, setCfg] = useState(null);
   const [f, setF] = useState({ name: '', phone: '', governorate: '', city: '', address: '', device: '', brand: '', issue: '', kind: 'center', preferredDate: '', website: '' });
@@ -41,7 +42,7 @@ export default function PublicBookingPage({ source = '' }) {
   if (done) return shell(
     <div className="text-center py-6 space-y-2 anim-pop">
       <CheckCircle2 className="mx-auto text-emerald-500" size={52} />
-      <p className="font-black text-lg text-slate-800">طلبك وصل ✅</p>
+      <p className="font-black text-lg text-slate-800">طلبك وصل </p>
       <p className="text-sm text-slate-600">رقم الطلب: <b className="font-mono">{done.code}</b></p>
       <p className="text-sm text-slate-500">هنكلمك على رقمك في أقرب وقت عشان نأكد الميعاد.</p>
       {cfg.phone && <a href={`tel:${cfg.phone}`} className="inline-flex items-center gap-1 text-teal-700 font-bold text-sm"><Phone size={14} /> {cfg.phone}</a>}

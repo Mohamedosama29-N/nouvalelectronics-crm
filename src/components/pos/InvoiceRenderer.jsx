@@ -17,6 +17,7 @@ import { sendEmail, sendWhatsApp, generateInvoiceHTML } from '../../utils/commun
 import { formatDate } from '../../utils/format';
 import { db } from '../../firebase/config';
 
+/** @param {Record<string, any>} props */
 export function InvoiceRenderer({ data, systemSettings, onBack }) {
   const printRef = useRef();
 
@@ -97,7 +98,7 @@ export function InvoiceRenderer({ data, systemSettings, onBack }) {
   };
 
   const formatCurrency = (value) => {
-    return Number(value || 0).toLocaleString() + ' ج.م';
+    return Number(value || 0).toLocaleString('en-US') + ' ج.م';
   };
 
   // ✅ حساب الإجمالي النهائي (شامل الضريبة والرسوم والخدمات)
@@ -141,7 +142,7 @@ export function InvoiceRenderer({ data, systemSettings, onBack }) {
           <div className="text-center border-b border-black dark:border-white border-dashed pb-4 mb-4">
             <h1 className="font-black text-xl">{systemSettings.storeName}</h1>
             <p className="text-[11px] font-bold mt-1">فاتورة مبيعات #{data.invoiceNumber}</p>
-            <p className="text-[10px] mt-1 text-gray-600 dark:text-gray-400">{formatDate(data.date)}</p>
+            <p className="text-[11px] mt-1 text-gray-600 dark:text-gray-400">{formatDate(data.date)}</p>
           </div>
         )}
 
@@ -156,7 +157,7 @@ export function InvoiceRenderer({ data, systemSettings, onBack }) {
                 الحقيقي المقروء (TKT-000123) الموجود في data.ticketNumber */}
             {(data.ticketNumber || data.ticketId) && <div className="flex justify-between"><span>رقم التذكرة:</span><span>{data.ticketNumber || data.ticketId}</span></div>}
             <div className="flex justify-between text-gray-600 dark:text-gray-400"><span>الكاشير:</span><span>{data.operator}</span></div>
-            {data.notes && <div className="text-[9px] text-gray-500 dark:text-gray-500 mt-2">{data.notes}</div>}
+            {data.notes && <div className="text-[11px] text-gray-500 dark:text-gray-500 mt-2">{data.notes}</div>}
           </div>
         )}
 
@@ -175,7 +176,7 @@ export function InvoiceRenderer({ data, systemSettings, onBack }) {
                   <td className="py-2 text-right font-bold">
                     {item.name}
                     <br/>
-                    <span className="text-[9px] font-mono text-gray-500 dark:text-gray-500 mt-0.5 block">{item.serialNumber}</span>
+                    <span className="text-[11px] font-mono text-gray-500 dark:text-gray-500 mt-0.5 block">{item.serialNumber}</span>
                   </td>
                   <td className="text-center py-2 font-bold">{item.quantity || 1}</td>
                 </tr>
@@ -193,7 +194,7 @@ export function InvoiceRenderer({ data, systemSettings, onBack }) {
           
           {/* ===== طريقة الدفع ===== */}
           {template.showPaymentMethod && data.paymentMethod && (
-            <div className="flex justify-between text-[10px] text-gray-600 dark:text-gray-400 mt-2">
+            <div className="flex justify-between text-[11px] text-gray-600 dark:text-gray-400 mt-2">
               <span>طريقة الدفع:</span>
               <span>
                 {data.paymentMethod === 'cash' ? 'نقداً' : 
@@ -206,7 +207,7 @@ export function InvoiceRenderer({ data, systemSettings, onBack }) {
 
         {/* ===== التذييل ===== */}
         {template.showFooter && (
-          <div className="text-center text-[9px] font-bold italic text-gray-700 dark:text-gray-400 leading-relaxed border-t border-black dark:border-white border-dashed pt-4">
+          <div className="text-center text-[11px] font-bold italic text-gray-700 dark:text-gray-400 leading-relaxed border-t border-black dark:border-white border-dashed pt-4">
             <p>{systemSettings.footerText || 'شكراً لتعاملكم معنا'}</p>
           </div>
         )}

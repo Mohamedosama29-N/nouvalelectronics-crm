@@ -6,9 +6,10 @@ import { writeOrQueue } from '../../utils/offlineWrites';
 import { attendanceInfo, DEFAULT_SHIFT, ymd } from '../../ai/staff';
 import { showError, showInfo, showSuccess } from '../../utils/alerts';
 
-const t = (v) => { const d = v?.toDate ? v.toDate() : v ? new Date(v) : null; return d ? d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '—'; };
+const t = (v) => { const d = v?.toDate ? v.toDate() : v ? new Date(v) : null; return d ? d.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }) : '—'; };
 
 // 🕘 تسجيل الحضور والانصراف (مستند واحد لكل موظف في اليوم)
+/** @param {Record<string, any>} props */
 export function AttendanceWidget({ appUser, systemSettings }) {
   const [rec, setRec] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -50,7 +51,7 @@ export function AttendanceWidget({ appUser, systemSettings }) {
         <button type="button" onClick={() => mark('in')} disabled={busy} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-black active:scale-95 transition"><LogIn size={16} /> حضور</button>
       ) : !rec.checkOut ? (
         <button type="button" onClick={() => mark('out')} disabled={busy} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-700 text-white text-sm font-black active:scale-95 transition"><LogOut size={16} /> انصراف</button>
-      ) : <span className="text-xs font-bold text-emerald-600">✓ خلّصت يومك</span>}
+      ) : <span className="text-xs font-bold text-emerald-600">خلّصت يومك</span>}
     </div>
   );
 }

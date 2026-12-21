@@ -17,6 +17,7 @@ const NEEDS_SIGNATURE = ['delivered_to_customer', 'rejected_and_delivered', 'del
 const PORTAL_STATUSES = TICKET_STATUSES.filter((s) => !NEEDS_SIGNATURE.includes(s.value));
 
 // 🏢 بوابة مركز الصيانة: المركز بيشوف تذاكره بس، ويحدّث الحالة، ويطلب قطع
+/** @param {Record<string, any>} props */
 export function CenterPortal({ appUser, systemSettings, warehouses = [] }) {
   const centers = centersFromSettings(systemSettings);
   const isAdmin = appUser?.role === 'admin';
@@ -84,7 +85,7 @@ export function CenterPortal({ appUser, systemSettings, warehouses = [] }) {
           <button type="button" onClick={() => load()} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-700">{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}</button>
         </div>
       </div>
-      {items && !rows.length && <p className="text-sm text-slate-400 text-center p-6">مفيش تذاكر في الفلتر ده 👌</p>}
+      {items && !rows.length && <p className="text-sm text-slate-400 text-center p-6">مفيش تذاكر في الفلتر ده </p>}
       {rows.map(({ t, ageH, overdue }) => (
         <div key={t.id} className={`${card} space-y-2 anim-up ${overdue ? 'border-rose-200 dark:border-rose-900/60' : ''}`}>
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -106,7 +107,7 @@ export function CenterPortal({ appUser, systemSettings, warehouses = [] }) {
             onTicketPatched={(patch) => setItems((arr) => arr.map((x) => (x.id === t.id ? { ...x, ...patch } : x)))} />
         </div>
       ))}
-      <p className="text-[10px] text-slate-400">التسليم للعميل (محتاج توقيعه) بيتعمل من شاشة التذاكر. كل تغيير هنا بيتسجل في سجل التذكرة باسمك وبيحدّث صفحة "تابع تذكرتك".</p>
+      <p className="text-[11px] text-slate-400">التسليم للعميل (محتاج توقيعه) بيتعمل من شاشة التذاكر. كل تغيير هنا بيتسجل في سجل التذكرة باسمك وبيحدّث صفحة "تابع تذكرتك".</p>
     </section>
   );
 }

@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { X, Eraser, PenLine } from 'lucide-react';
 
 // مودال توقيع العميل باللمس/الماوس. بيرجّع صورة PNG صغيرة (data URL) مع اسم المستلم.
+/** @param {Record<string, any>} props */
 export function SignatureModal({ title = 'توقيع المستلم', subtitle = '', onSave, onSkip, onCancel }) {
   const canvasRef = useRef(null);
   const drawing = useRef(false);

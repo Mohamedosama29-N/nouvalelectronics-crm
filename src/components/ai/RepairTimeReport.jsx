@@ -11,6 +11,7 @@ import { requestNavigation } from '../../utils/appEvents';
 import { canSeeWarehouse } from '../../utils/liveStats';
 
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** @type {any[][]} */
 const PRESETS = [
   ['30', 'آخر 30 يوم', (n) => [new Date(n.getFullYear(), n.getMonth(), n.getDate() - 29), n]],
   ['month', 'الشهر ده', (n) => [new Date(n.getFullYear(), n.getMonth(), 1), n]],
@@ -23,6 +24,7 @@ const ICON = { warn: <AlertTriangle size={14} className="text-amber-500 shrink-0
 
 const cache = new Map();
 
+/** @param {Record<string, any>} props */
 export function RepairTimeReport({ appUser, warehouses = [], systemSettings }) {
   const now = new Date();
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
@@ -124,7 +126,7 @@ export function RepairTimeReport({ appUser, warehouses = [], systemSettings }) {
   const groupTable = (title, rows, metricLabel) => (
     <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4">
       <p className="text-sm font-black text-slate-700 dark:text-slate-200 mb-2">{title}</p>
-      {rows.length === 0 ? <p className="text-xs text-slate-400">لا يوجد</p> : (
+      {rows.length === 0 ? <p className="text-xs text-slate-400">مفيش</p> : (
         <div className="space-y-2">
           {rows.slice(0, 8).map((r) => {
             const max = Math.max(...rows.slice(0, 8).map((x) => x.avg)) || 1;
@@ -135,7 +137,7 @@ export function RepairTimeReport({ appUser, warehouses = [], systemSettings }) {
               </div>
             );
           })}
-          <p className="text-[10px] text-slate-400 pt-1">{metricLabel}</p>
+          <p className="text-[11px] text-slate-400 pt-1">{metricLabel}</p>
         </div>
       )}
     </div>
@@ -231,7 +233,7 @@ export function RepairTimeReport({ appUser, warehouses = [], systemSettings }) {
               ) : <span className="text-[11px] text-slate-500">فعّل Gemini من الإعدادات للتحليل والتوصيات المكتوبة</span>}
             </div>
             {aiText && <div className="anim-pop mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-slate-900/60 rounded-xl p-3">{aiText}</div>}
-            {aiOn && <p className="text-[10px] text-slate-400 mt-2">بيتبعت أرقام مجمّعة بس، وأسماء الفنيين بتتبعت كأكواد.</p>}
+            {aiOn && <p className="text-[11px] text-slate-400 mt-2">بيتبعت أرقام مجمّعة بس، وأسماء الفنيين بتتبعت كأكواد.</p>}
           </div>
 
           <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -249,7 +251,7 @@ export function RepairTimeReport({ appUser, warehouses = [], systemSettings }) {
                 <tbody className="divide-y divide-slate-50 dark:divide-slate-700/60">
                   {report.slowest.map((r) => (
                     <tr key={r.id} onClick={() => requestNavigation('tickets', { kind: 'ticket', id: r.id })} className="cursor-pointer hover:bg-teal-50 dark:hover:bg-teal-900/20">
-                      <td className="p-2 font-bold text-teal-700 dark:text-teal-300">{r.ticketNumber || r.id}{r.estimated && <span className="text-[10px] text-slate-400"> (تقديري)</span>}</td>
+                      <td className="p-2 font-bold text-teal-700 dark:text-teal-300">{r.ticketNumber || r.id}{r.estimated && <span className="text-[11px] text-slate-400"> (تقديري)</span>}</td>
                       <td className="p-2 text-xs">{r.device}</td><td className="p-2 text-xs">{r.technician}</td>
                       <td className="p-2 font-bold">{formatDuration(r.total)}</td><td className="p-2 text-xs">{formatDuration(r.waitCustomer)}</td><td className="p-2 text-xs">{formatDuration(r.waitParts)}</td>
                     </tr>

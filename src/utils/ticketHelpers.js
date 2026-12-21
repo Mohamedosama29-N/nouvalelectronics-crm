@@ -13,7 +13,7 @@ export const getTicketSLAInfo = (ticket, slaConfig) => {
   const deadline = new Date(createdDate.getTime() + targetHours * 60 * 60 * 1000);
   const isTerminal = TICKET_TERMINAL_STATUSES.includes(ticket.status);
   const now = new Date();
-  const hoursRemaining = (deadline - now) / (1000 * 60 * 60);
+  const hoursRemaining = (+(+(deadline) - +(now))) / (1000 * 60 * 60);
 
   let level;
   if (isTerminal) {

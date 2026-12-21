@@ -24,7 +24,7 @@ export function agingReport(openTickets = [], { now = new Date(), warehouseName 
   const oldest = [];
   openTickets.filter(isOpen).forEach((t) => {
     const c = toDate(t.createdAt); if (!c) return;
-    const days = (now - c) / DAY;
+    const days = (+(+(now) - c)) / DAY;
     const b = AGING_BUCKETS.find((x) => days < x.max);
     const k = ticketWarehouseOf(t);
     const r = rows.get(k) || { key: k, name: warehouseName(k), b0: 0, b1: 0, b2: 0, b3: 0, total: 0, sumDays: 0 };
@@ -33,7 +33,7 @@ export function agingReport(openTickets = [], { now = new Date(), warehouseName 
     oldest.push({ id: t.id, ticketNumber: t.ticketNumber, days, center: k, status: t.status, device: [t.device, t.deviceModel].filter(Boolean).join(' ') });
   });
   const list = [...rows.values()].map((r) => ({ ...r, avgDays: r.total ? r.sumDays / r.total : 0 })).sort((a, b) => b.b3 - a.b3 || b.total - a.total);
-  const totals = AGING_BUCKETS.reduce((o, b) => ({ ...o, [b.key]: list.reduce((s, r) => s + r[b.key], 0) }), {});
+  const totals = AGING_BUCKETS.reduce(/** @returns {Record<string, number>} */ (o, b) => ({ ...o, [b.key]: list.reduce((s, r) => s + r[b.key], 0) }), {});
   return { rows: list, totals, total: list.reduce((s, r) => s + r.total, 0), oldest: oldest.sort((a, b) => b.days - a.days).slice(0, 15) };
 }
 
@@ -73,7 +73,7 @@ export function repeatRepairs(tickets = [], { windowDays = 90, from = null, to =
 }
 
 // ---------------------------------------------------------------- (30 + 10) أعطال الموديلات وإنذار الزيادة
-export function faultsByModel(tickets = [], { from, to } = {}) {
+export function faultsByModel(tickets = [], { from = undefined, to = undefined } = {}) {
   const m = new Map();
   tickets.forEach((t) => {
     const c = toDate(t.createdAt); if (!c || (from && c < from) || (to && c >= to)) return;
@@ -90,8 +90,8 @@ export function faultsByModel(tickets = [], { from, to } = {}) {
 }
 
 export function faultSpikes(tickets = [], { now = new Date(), days = 30, minCount = 3, ratio = 2 } = {}) {
-  const cur = faultsByModel(tickets, { from: new Date(now - days * DAY), to: now });
-  const prev = new Map(faultsByModel(tickets, { from: new Date(now - 2 * days * DAY), to: new Date(now - days * DAY) }).map((r) => [`${r.model}|${r.fault}`, r.count]));
+  const cur = faultsByModel(tickets, { from: new Date(+(now) - days * DAY), to: now });
+  const prev = new Map(faultsByModel(tickets, { from: new Date(+(now) - 2 * days * DAY), to: new Date(+(now) - days * DAY) }).map((r) => [`${r.model}|${r.fault}`, r.count]));
   return cur.filter((r) => r.fault !== 'من غير كود' && r.count >= minCount)
     .map((r) => ({ ...r, previous: prev.get(`${r.model}|${r.fault}`) || 0 }))
     .filter((r) => r.count >= Math.max(minCount, (r.previous || 0.5) * ratio))
@@ -134,7 +134,7 @@ export function satisfactionSummary(tickets = []) {
 }
 
 // ---------------------------------------------------------------- (19 + 40) كروت الأداء
-function scorecard(tickets, keyOf, { from, to, slaHours = { high: 4, medium: 24, low: 72 }, repeats = [], openTickets = [], labelOf = (k) => k } = {}) {
+function scorecard(tickets, keyOf, { from = undefined, to = undefined, slaHours = { high: 4, medium: 24, low: 72 }, repeats = [], openTickets = [], labelOf = (k) => k } = {}) {
   const groups = new Map();
   const get = (k) => {
     if (!groups.has(k)) groups.set(k, { key: k, name: labelOf(k), completed: [], created: 0, open: 0, overdueOpen: 0, repeats: 0, rated: [], revenue: 0 });
@@ -206,7 +206,7 @@ export function morningBrief({ tickets = [], transactions = [], atRiskCount = 0,
   const spikes = faultSpikes(tickets, { now, days: 7, minCount: 3 });
   const repeats = repeatRepairs(tickets, { windowDays: 30, from: y0, to: today });
   const lines = [
-    { k: 'y', text: `امبارح: ${created} تذكرة جديدة، ${delivered} اتسلّمت${sales.length ? `، و${sales.length} فاتورة بـ ${Math.round(salesTotal).toLocaleString()} ج` : ''}.` },
+    { k: 'y', text: `امبارح: ${created} تذكرة جديدة، ${delivered} اتسلّمت${sales.length ? `، و${sales.length} فاتورة بـ ${Math.round(salesTotal).toLocaleString('en-US')} ج` : ''}.` },
     { k: 'o', text: `مفتوح دلوقتي ${open} تذكرة${overdueCount ? ` — منهم ${overdueCount} متأخرة عن الـ SLA` : ''}${atRiskCount ? ` و${atRiskCount} غالبًا هتتأخر` : ''}.`, level: overdueCount ? 'warn' : 'ok' },
   ];
   if (repeats.length) lines.push({ k: 'r', text: `${repeats.length} جهاز رجع تاني امبارح بعد إصلاح قريب (أول واحد: ${repeats[0].current.ticketNumber || ''}).`, level: 'warn' });

@@ -9,6 +9,7 @@ import {
 import { db } from '../../firebase/config';
 import { showError, showSuccess } from '../../utils/alerts';
 
+/** @param {Record<string, any>} props */
 export function InvoiceTemplateManager({ systemSettings, setSettings }) {
   const [template, setTemplate] = useState(systemSettings.invoiceTemplate || {
     showLogo: true,
@@ -44,10 +45,10 @@ export function InvoiceTemplateManager({ systemSettings, setSettings }) {
         invoiceTemplate: template
       }, { merge: true });
       setSettings({...systemSettings, invoiceTemplate: template});
-      showSuccess("تم حفظ قالب الفاتورة بنجاح");
+      showSuccess("تم حفظ قالب الفاتورة");
     } catch (error) {
       console.error("Error saving template:", error);
-      showError("حدث خطأ أثناء حفظ القالب");
+      showError("حصلت مشكلة في حفظ القالب");
     }
   };
 
@@ -145,7 +146,7 @@ export function InvoiceTemplateManager({ systemSettings, setSettings }) {
 
           <div className="mt-6 p-4 bg-teal-50 dark:bg-teal-900/30 rounded-xl border border-teal-100 dark:border-teal-800">
             <h5 className="font-bold text-xs text-teal-900 dark:text-teal-300 mb-2">معاينة سريعة</h5>
-            <div className="bg-white dark:bg-slate-900 p-3 rounded-lg text-[10px]">
+            <div className="bg-white dark:bg-slate-900 p-3 rounded-lg text-[11px]">
               <p className="font-black text-center">{systemSettings.storeName}</p>
               {template.showItems && (
                 <div className="border-t border-dashed my-2 pt-2">

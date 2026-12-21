@@ -108,6 +108,7 @@ export function customerStatement(sales = [], tickets = []) {
 }
 
 // ---------------------------------------------------------------- (52) الأرباح والهامش الحقيقي
+/** @param {any[]} [transactions] @param {(serial?: any, warehouseId?: any) => any} [costOf] */
 export function marginReport(transactions = [], costOf = () => null) {
   const items = new Map();
   let revenue = 0; let cost = 0; let missing = 0; let services = 0;

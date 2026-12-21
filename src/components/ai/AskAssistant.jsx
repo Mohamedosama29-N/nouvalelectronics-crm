@@ -7,6 +7,7 @@ import { isAIFeatureOn, friendlyAIError } from '../../ai/aiClient';
 import { formatDuration } from '../../ai/repairTime';
 import { onAsk } from '../../utils/appEvents';
 
+/** @param {Record<string, any>} props */
 const Change = ({ c }) => {
   if (!c) return null;
   const Icon = c.dir === 'up' ? TrendingUp : c.dir === 'down' ? TrendingDown : Minus;
@@ -19,6 +20,7 @@ const Change = ({ c }) => {
   );
 };
 
+/** @param {Record<string, any>} props */
 function AnswerCard({ item, onExplain }) {
   if (item.error) {
     return <div className="anim-pop rounded-2xl p-3 bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 text-sm">{item.error}</div>;
@@ -28,7 +30,7 @@ function AnswerCard({ item, onExplain }) {
     <div className="anim-pop rounded-2xl p-4 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 shadow-sm space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-bold text-slate-500 dark:text-slate-400">{a.title}</p>
-        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${item.intent.source === 'ai' ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300'}`}>
+        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${item.intent.source === 'ai' ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300'}`}>
           <Cpu size={10} /> {item.intent.source === 'ai' ? 'فهم Gemini' : item.intent.source === 'followup' ? 'متابعة للسؤال اللي فات' : 'فهم محلي'}
         </span>
       </div>
@@ -50,10 +52,10 @@ function AnswerCard({ item, onExplain }) {
       )}
       <Change c={a.change} />
       {a.details.length > 0 && <ul className="text-xs text-slate-500 dark:text-slate-400 space-y-0.5">{a.details.map((d, i) => <li key={i}>{d}</li>)}</ul>}
-      <p className="text-[10px] text-slate-400 border-t border-slate-100 dark:border-slate-700 pt-2">
+      <p className="text-[11px] text-slate-400 border-t border-slate-100 dark:border-slate-700 pt-2">
         {a.scope}{a.range ? ` · ${a.range}` : ''}{item.intent.scoped ? ' · (حسب صلاحياتك على مخزنك)' : ''} — الرقم محسوب مباشرة من قاعدة البيانات
       </p>
-      {item.note && <p className="text-[10px] text-amber-600">{item.note}</p>}
+      {item.note && <p className="text-[11px] text-amber-600">{item.note}</p>}
       {item.explanation && <div className="anim-fade whitespace-pre-wrap text-xs leading-6 text-slate-700 dark:text-slate-200 bg-violet-50 dark:bg-violet-950/40 rounded-xl p-3">{item.explanation}</div>}
       {onExplain && !item.explanation && (
         <button type="button" onClick={() => onExplain(item)} disabled={item.explaining}
@@ -65,6 +67,7 @@ function AnswerCard({ item, onExplain }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 export function AskAssistant({ appUser, warehouses = [], systemSettings, hideLauncher = false }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -121,7 +124,7 @@ export function AskAssistant({ appUser, warehouses = [], systemSettings, hideLau
       const text = await explainAnswer(systemSettings, item.intent, item.answer);
       setItems((p) => p.map((x) => (x.id === item.id ? { ...x, explaining: false, explanation: text } : x)));
     } catch (e) {
-      setItems((p) => p.map((x) => (x.id === item.id ? { ...x, explaining: false, explanation: `⚠️ ${friendlyAIError(e)}` } : x)));
+      setItems((p) => p.map((x) => (x.id === item.id ? { ...x, explaining: false, explanation: `${friendlyAIError(e)}` } : x)));
     }
   };
 
@@ -172,7 +175,7 @@ export function AskAssistant({ appUser, warehouses = [], systemSettings, hideLau
                       className="anim-up text-xs font-bold px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-teal-400 hover:text-teal-700 transition-colors">{s}</button>
                   ))}
                 </div>
-                <p className="text-[10px] text-slate-400 pt-2">الفترات المدعومة: {Object.values(PERIODS).slice(0, -1).join('، ')}.</p>
+                <p className="text-[11px] text-slate-400 pt-2">الفترات المدعومة: {Object.values(PERIODS).slice(0, -1).join('، ')}.</p>
               </div>
             )}
             {items.map((it) => (

@@ -17,6 +17,7 @@ const LEVELS = {
   dead: { label: 'راكد', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300' },
 };
 
+/** @param {Record<string, any>} props */
 const TrendIcon = ({ t }) => {
   if (t === 'up') return <TrendingUp size={14} className="text-emerald-500" aria-label="متزايد" />;
   if (t === 'down') return <TrendingDown size={14} className="text-rose-500" aria-label="متناقص" />;
@@ -26,6 +27,7 @@ const TrendIcon = ({ t }) => {
 
 const cache = new Map(); // key -> { at, inventory, txs }
 
+/** @param {Record<string, any>} props */
 export function StockForecastPanel({ appUser, warehouseMap = {} }) {
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
   const own = appUser?.assignedWarehouseId || 'main';
@@ -93,7 +95,7 @@ export function StockForecastPanel({ appUser, warehouseMap = {} }) {
     { k: 'out', label: 'نفد وعليه طلب', v: s.out, icon: <PackageX size={18} />, cls: 'from-rose-500 to-rose-600 text-white' },
     { k: 'critical', label: `ينفد خلال ${leadDays} أيام`, v: s.critical, icon: <AlertTriangle size={18} />, cls: 'from-orange-400 to-rose-500 text-white' },
     { k: 'soon', label: `ينفد خلال ${leadDays * 2} يوم`, v: s.soon, icon: <Clock size={18} />, cls: 'from-amber-300 to-amber-500 text-amber-950' },
-    { k: 'dead', label: 'مخزون راكد', v: s.dead, sub: `${Math.round(s.deadValue).toLocaleString()} ج متجمدة`, icon: <Archive size={18} />, cls: 'from-slate-500 to-slate-700 text-white' },
+    { k: 'dead', label: 'مخزون راكد', v: s.dead, sub: `${Math.round(s.deadValue).toLocaleString('en-US')} ج متجمدة`, icon: <Archive size={18} />, cls: 'from-slate-500 to-slate-700 text-white' },
   ] : [];
 
   const numCls = 'w-16 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-center text-sm font-bold bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500';
@@ -191,12 +193,12 @@ export function StockForecastPanel({ appUser, warehouseMap = {} }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 dark:divide-slate-700/60">
-                {rows.length === 0 && <tr><td colSpan={8} className="p-8 text-center text-slate-400">مفيش أصناف في الفلتر ده 👌</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={8} className="p-8 text-center text-slate-400">مفيش أصناف في الفلتر ده </td></tr>}
                 {rows.map((r) => (
                   <tr key={`${r.id}`} className="hover:bg-slate-50 dark:hover:bg-slate-900/40 transition-colors">
                     <td className="p-3"><p className="font-bold text-slate-800 dark:text-white">{r.name}</p><p className="text-[11px] text-slate-400 font-mono">{r.serialNumber}</p></td>
                     {seeAll && <td className="p-3 text-xs">{whName(r.warehouseId)}</td>}
-                    <td className="p-3 font-bold">{r.quantity.toLocaleString()}</td>
+                    <td className="p-3 font-bold">{r.quantity.toLocaleString('en-US')}</td>
                     <td className="p-3">{r.perDay ? r.perDay.toFixed(r.perDay < 1 ? 2 : 1) : '—'}</td>
                     <td className="p-3"><TrendIcon t={r.trend} /></td>
                     <td className="p-3">

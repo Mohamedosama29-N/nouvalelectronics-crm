@@ -46,7 +46,7 @@ function subscribeMirrored(s, setState) {
   }).catch((err) => {
     console.warn(`Source "${s.key}" failed:`, err);
     if (!alive) return;
-    setState((prev) => ({ ...prev, data: { ...prev.data, [s.key]: prev.data[s.key] || [] }, errors: { ...prev.errors, [s.key]: err?.code === 'permission-denied' ? 'لا توجد صلاحية لقراءة هذا القسم' : friendlyMessage(err?.message) }, ready: { ...prev.ready, [s.key]: true } }));
+    setState((prev) => ({ ...prev, data: { ...prev.data, [s.key]: prev.data[s.key] || [] }, errors: { ...prev.errors, [s.key]: err?.code === 'permission-denied' ? 'مفيش صلاحية لقراءة هذا القسم' : friendlyMessage(err?.message) }, ready: { ...prev.ready, [s.key]: true } }));
   });
   // التعديلات اللي هتحصل من دلوقتي (بفرق دقيقتين احتياطي لفرق الساعة) — بتتحسب بعددها بس
   const tailField = CHANGE_FIELD[s.collection] || s.timeField;
@@ -56,7 +56,7 @@ function subscribeMirrored(s, setState) {
       let changed = false;
       snap.docChanges().forEach((ch) => {
         if (ch.type === 'removed') return;
-        const d = { id: ch.doc.id, ...ch.doc.data() };
+        const d = /** @type {any} */ ({ id: ch.doc.id, ...ch.doc.data() });
         fromTail.add(d.id); changed = true;
         if (keep(d) && !d.__deleted) current.set(d.id, d); else current.delete(d.id);
       });
@@ -78,7 +78,7 @@ export function useLiveSources(specs, enabled = true) {
   const specsRef = useRef(specs);
   specsRef.current = specs;
 
-  const [state, setState] = useState({ data: {}, errors: {}, truncated: {}, ready: {}, updatedAt: null });
+  const [state, setState] = useState(/** @type {{ data: Record<string, any>, errors: Record<string, any>, truncated: Record<string, boolean>, ready: Record<string, boolean>, updatedAt: any, stale?: Record<string, boolean> }} */ ({ data: {}, errors: {}, truncated: {}, ready: {}, updatedAt: null }));
 
   useEffect(() => {
     setState({ data: {}, errors: {}, truncated: {}, ready: {}, updatedAt: null });
@@ -110,7 +110,7 @@ export function useLiveSources(specs, enabled = true) {
             setState((prev) => ({
               ...prev,
               data: { ...prev.data, [s.key]: prev.data[s.key] || [] },
-              errors: { ...prev.errors, [s.key]: err.code === 'permission-denied' ? 'لا توجد صلاحية لقراءة هذا القسم' : friendlyMessage(err.message) },
+              errors: { ...prev.errors, [s.key]: err.code === 'permission-denied' ? 'مفيش صلاحية لقراءة هذا القسم' : friendlyMessage(err.message) },
               ready: { ...prev.ready, [s.key]: true }
             }));
           }

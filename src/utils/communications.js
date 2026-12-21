@@ -71,7 +71,7 @@ export const generateInvoiceHTML = (data, systemSettings = {}) => {
     <tr>
       <td style="padding:6px 8px;border-bottom:1px solid #eee;">${item.name || ''}</td>
       <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:center;">${item.quantity || 1}</td>
-      <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:left;">${(Number(item.price) || 0).toLocaleString()} ج</td>
+      <td style="padding:6px 8px;border-bottom:1px solid #eee;text-align:left;">${(Number(item.price) || 0).toLocaleString('en-US')} ج</td>
     </tr>
   `).join('');
 
@@ -92,7 +92,7 @@ export const generateInvoiceHTML = (data, systemSettings = {}) => {
         </thead>
         <tbody>${rows}</tbody>
       </table>
-      <p style="text-align:left;font-weight:bold;margin-top:12px;">الإجمالي: ${Number(finalTotal).toLocaleString()} ج</p>
+      <p style="text-align:left;font-weight:bold;margin-top:12px;">الإجمالي: ${Number(finalTotal).toLocaleString('en-US')} ج</p>
       ${systemSettings.footerText ? `<p style="color:#888;font-size:12px;">${systemSettings.footerText}</p>` : ''}
     </div>
   `;

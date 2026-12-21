@@ -23,9 +23,9 @@ export async function searchInventory(text, { warehouseId = '', max = 30 } = {})
     .then((s) => s.docs.map(toItem)).catch(() => []);
 
   let textual; let truncated = false;
-  if (DB_IS_TURSO && typeof FS.tursoSearch === 'function') {
+  if (DB_IS_TURSO && typeof /** @type {any} */ (FS).tursoSearch === 'function') {
     const LIM = 200;
-    textual = FS.tursoSearch('inventory', raw, { limit: LIM, warehouseId }).then((docs) => {
+    textual = /** @type {any} */ (FS).tursoSearch('inventory', raw, { limit: LIM, warehouseId }).then((docs) => {
       truncated = docs.length >= LIM;
       return docs.map(toItem);
     });

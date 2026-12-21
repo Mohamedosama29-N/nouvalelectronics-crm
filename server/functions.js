@@ -225,7 +225,7 @@ const PRIVATE = {
   async priceLog(c, data, _e, emp) { needPerm(emp, 'viewReports'); return { rows: await priceLog(c, data) }; },
 
   // 🔑 موافقة المدير على خصم أكبر من حد الموظف: المدير يكتب إيميله والباسورد (وكود التحقق لو مفعّل)
-  async approveDiscount(c, data) {
+  async approveDiscount(c, data, env) {
     const email = normEmail(data?.email);
     const pct = Number(data?.pct) || 0;
     const tk = `throttle:${sha(`approve:${email}`)}`;
@@ -239,7 +239,9 @@ const PRIVATE = {
     const allowed = mgr.data.role === 'admin' || mgr.data.permissions?.approveDiscounts || (max !== undefined && max !== null && max !== '' && Number(max) >= pct);
     if (!allowed) throw err('permission-denied', `${mgr.data.name || 'الموظف ده'} مش مسموح له يوافق على خصم ${pct}%`);
     await kvDel(c, tk);
-    return { ok: true, name: mgr.data.name || email, id: mgr.id };
+    // توكن موقّع من السيرفر (24 ساعة عشان البيع من غير نت يتبعت بعدين): الفاتورة بتتحفظ بيه، والسيرفر بيتأكد منه — بدل اسم المدير اللي كان بيتكتب من المتصفح
+    const token = signSession({ sub: mgr.id, kind: 'discount', pct }, env, 24);
+    return { ok: true, name: mgr.data.name || email, id: mgr.id, token };
   },
 
   async auditLog(c, data, _e, emp) {

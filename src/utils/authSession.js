@@ -36,18 +36,18 @@ export async function loginWithServer(email, password) {
     if (r?.needOtp) {
       // 🔐 التحقق بخطوتين: كود من تطبيق Google Authenticator
       const Swal = (await import('sweetalert2')).default;
-      const ask = await Swal.fire({
+      const ask = await Swal.fire(/** @type {any} */ ({
         title: 'كود التحقق', text: 'افتح تطبيق Google Authenticator واكتب الكود (6 أرقام)', input: 'text',
         inputAttributes: { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, dir: 'ltr' },
         showCancelButton: true, confirmButtonText: 'دخول', cancelButtonText: 'إلغاء', allowOutsideClick: false,
-      });
+      }));
       if (!ask.isConfirmed) throw Object.assign(new Error('اتلغى'), { code: 'functions/cancelled' });
       r = await callServerFn('customLogin', { email, password, otp: String(ask.value || '').trim() });
     }
     setSession(r.session);
     return r.user;
   }
-  const { token } = await callFunction('customLogin', { email, password });
+  const { token } = /** @type {any} */ (await callFunction('customLogin', { email, password }));
   const cred = await signInWithCustomToken(auth, token);
   const snap = await getDoc(doc(db, 'employees', cred.user.uid));
   if (!snap.exists()) {

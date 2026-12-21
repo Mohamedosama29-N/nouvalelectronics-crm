@@ -1,3 +1,4 @@
+/** @param {Record<string, any>} props */
 export function LoadingSkeleton({ type = 'table', count = 1 }) {
   if (type === 'table') {
     return (

@@ -5,6 +5,7 @@ import { backupDue } from '../../utils/fullBackup';
 import { QUOTA_OFF, quotaStatus, setSharedUsage } from '../../utils/quotaGuard';
 
 // 🔔 شريط تذكير النسخة الاحتياطية للأدمن (بيظهر فوق الصفحات)
+/** @param {Record<string, any>} props */
 export function BackupReminder({ appUser, systemSettings, onOpen }) {
   const [now] = useState(() => new Date());
   const [hidden, setHidden] = useState(() => { try { return sessionStorage.getItem('backupReminderHidden') === '1'; } catch { return false; } });
@@ -22,6 +23,7 @@ export function BackupReminder({ appUser, systemSettings, onOpen }) {
 
 // ⚠️ تنبيه للأدمن لو الاستهلاك قرّب من حد الخطة المجانية (بيقرا مستند واحد كل نص ساعة)
 let usageCache = { at: 0, data: null };
+/** @param {Record<string, any>} props */
 export function UsageWarning({ appUser, onOpen }) {
   const [u, setU] = useState(usageCache.data);
   useEffect(() => {

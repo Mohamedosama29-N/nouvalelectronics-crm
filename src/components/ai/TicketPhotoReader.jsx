@@ -8,6 +8,7 @@ import { showError, showSuccess } from '../../utils/alerts';
 const FIELDS = { deviceSerial: 'السيريال', deviceModel: 'الموديل', device: 'الجهاز', invoiceDate: 'تاريخ الفاتورة', invoiceNumber: 'رقم الفاتورة', store: 'المحل' };
 
 // 📷 (7) صوّر الفاتورة أو ملصق السيريال ← السيستم يملأ السيريال والموديل وتاريخ الشراء
+/** @param {Record<string, any>} props */
 export function TicketPhotoReader({ systemSettings, onApply }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);

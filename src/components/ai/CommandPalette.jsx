@@ -14,6 +14,7 @@ const KIND = {
 };
 const ORDER = ['ask', 'command', 'ticket', 'customer', 'item', 'invoice'];
 
+/** @param {Record<string, any>} props */
 export function CommandPalette({ appUser, warehouses = [] }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -101,7 +102,7 @@ export function CommandPalette({ appUser, warehouses = [] }) {
           <input ref={inputRef} value={text} onChange={(e) => { setText(e.target.value); setActive(0); }} onKeyDown={onKeyDown}
             placeholder="دوّر على تذكرة، عميل، صنف، فاتورة… أو اكتب أمر أو سؤال" aria-label="بحث"
             className="flex-1 py-4 bg-transparent outline-none text-base text-slate-800 dark:text-white placeholder:text-slate-400" />
-          <kbd className="hidden sm:inline text-[10px] font-bold text-slate-400 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5">Esc</kbd>
+          <kbd className="hidden sm:inline text-[11px] font-bold text-slate-400 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5">Esc</kbd>
         </div>
 
         <div ref={listRef} className="max-h-[55vh] overflow-y-auto custom-scrollbar p-2">
@@ -110,7 +111,7 @@ export function CommandPalette({ appUser, warehouses = [] }) {
           )}
           {results.map((r, i) => {
             const k = KIND[r.kind];
-            const header = (i === 0 || results[i - 1].kind !== r.kind) ? <p className="px-3 pt-3 pb-1 text-[10px] font-black text-slate-400">{k.label}</p> : null;
+            const header = (i === 0 || results[i - 1].kind !== r.kind) ? <p className="px-3 pt-3 pb-1 text-[11px] font-black text-slate-400">{k.label}</p> : null;
             return (
               <React.Fragment key={`${r.kind}:${r.id}`}>
                 {header}
@@ -128,7 +129,7 @@ export function CommandPalette({ appUser, warehouses = [] }) {
           })}
         </div>
 
-        <div className="flex items-center gap-4 px-4 py-2 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-400">
+        <div className="flex items-center gap-4 px-4 py-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
           <span className="flex items-center gap-1"><kbd className="border rounded px-1">↑↓</kbd> تنقّل</span>
           <span className="flex items-center gap-1"><kbd className="border rounded px-1">Enter</kbd> فتح</span>
           <span className="flex items-center gap-1 mr-auto"><Command size={10} /> Ctrl+K في أي وقت</span>

@@ -1,3 +1,4 @@
+// @ts-check
 import { ROLE_DEFAULT_PERMISSIONS } from '../constants/roles';
 import { showError } from './alerts';
 // 🔑 (57) صلاحيات أدق: صلاحيات "مسموح افتراضيًا" بتتقفل بس لو الأدمن شالها، وحدود رقمية/زمنية لكل موظف

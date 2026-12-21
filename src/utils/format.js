@@ -2,7 +2,7 @@ export const formatDate = (timestamp) => {
   if (!timestamp) return '-';
   try {
     if (timestamp?.toDate) {
-      return timestamp.toDate().toLocaleString('ar-EG', { 
+      return timestamp.toDate().toLocaleString('ar-EG-u-nu-latn', { 
         year: 'numeric', 
         month: 'short', 
         day: 'numeric', 
@@ -11,9 +11,9 @@ export const formatDate = (timestamp) => {
       });
     }
     if (timestamp instanceof Date) {
-      return timestamp.toLocaleString('ar-EG');
+      return timestamp.toLocaleString('ar-EG-u-nu-latn');
     }
-    return new Date(timestamp).toLocaleString('ar-EG');
+    return new Date(timestamp).toLocaleString('ar-EG-u-nu-latn');
   } catch {
     return '-';
   }
@@ -33,10 +33,10 @@ export const formatDateOnly = (dateStr) => {
     if (parts.length === 3) {
       const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
       if (!isNaN(d.getTime())) {
-        return d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' });
+        return d.toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'short', day: 'numeric' });
       }
     }
-    return new Date(dateStr).toLocaleDateString('ar-EG');
+    return new Date(dateStr).toLocaleDateString('ar-EG-u-nu-latn');
   } catch {
     return '-';
   }

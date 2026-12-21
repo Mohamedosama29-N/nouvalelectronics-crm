@@ -11,6 +11,7 @@ import { logUserActivity } from '../../utils/activityLog';
 import { showConfirm, showError, showSuccess } from '../../utils/alerts';
 import { normalizePhone, normalizeSearch } from '../../utils/search';
 
+/** @param {Record<string, any>} props */
 export function DuplicateCustomersManager({ appUser }) {
   const [loading, setLoading] = useState(true);
   const [duplicateGroups, setDuplicateGroups] = useState([]);
@@ -65,7 +66,7 @@ export function DuplicateCustomersManager({ appUser }) {
 
     const confirmed = await showConfirm(
       'تأكيد الدمج',
-      `سيتم دمج ${duplicates.length} سجل مكرر في سجل "${primary.name}" وحذفهم نهائيًا. كل التذاكر المرتبطة بيهم هتتنقل للسجل الأساسي. هل أنت متأكد؟`
+      `سيتم دمج ${duplicates.length} سجل مكرر في سجل "${primary.name}" وحذفهم نهائيًا. كل التذاكر المرتبطة بيهم هتتنقل للسجل الأساسي. متأكد؟`
     );
     if (!confirmed) return;
 
@@ -106,7 +107,7 @@ export function DuplicateCustomersManager({ appUser }) {
         `دمج ${duplicates.length} سجل في العميل "${primary.name}" (${primary.phone})`
       );
 
-      showSuccess(`تم دمج ${duplicates.length} سجل بنجاح`);
+      showSuccess(`تم دمج ${duplicates.length} سجل`);
       await scanForDuplicates();
     } catch (error) {
       console.error("Merge error:", error);
@@ -133,7 +134,7 @@ export function DuplicateCustomersManager({ appUser }) {
 
       {duplicateGroups.length === 0 ? (
         <div className="text-center p-12 text-slate-400 border-2 border-dashed rounded-2xl">
-          ✅ مفيش عملاء مكررين حاليًا
+          مفيش عملاء مكررين حاليًا
         </div>
       ) : (
         duplicateGroups.map((group, idx) => (
@@ -165,7 +166,7 @@ export function DuplicateCustomersManager({ appUser }) {
                     <p className="text-xs text-slate-400">{c.email || 'بدون بريد'} · {c.totalPurchases || 0} عملية شراء</p>
                   </div>
                   {selectedPrimary[idx] === c.id && (
-                    <span className="text-[10px] bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-2 py-1 rounded-full font-bold">
+                    <span className="text-[11px] bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-2 py-1 rounded-full font-bold">
                       سيتم الاحتفاظ به
                     </span>
                   )}

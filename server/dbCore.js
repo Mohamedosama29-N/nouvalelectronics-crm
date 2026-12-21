@@ -1,5 +1,6 @@
 // 🧠 قلب قاعدة البيانات على Turso: جدول واحد للمستندات بنفس شكل Firestore
 // (collection/id + JSON)، وترجمة استعلامات Firestore لـ SQL.
+import { PROJECTION_SCHEMA, backfillProjections } from './projections.js';
 import { isLegacyHash, wrapLegacyHash } from './session.js';
 import { applyUpdate, effectiveOrders, isTs, mergeDeep, resolveOps, TS_PREFIX, tsFromMillis } from '../src/firebase/turso/wire.js';
 import { isBusy } from './turso.js';
@@ -46,7 +47,9 @@ export const SCHEMA = [
 
 const schemaReady = new WeakMap();
 export async function ensureSchema(conn) {
-  if (!schemaReady.has(conn)) schemaReady.set(conn, conn.batch(SCHEMA).catch((e) => { schemaReady.delete(conn); throw e; }));
+  if (!schemaReady.has(conn)) {
+    schemaReady.set(conn, conn.batch([...SCHEMA, ...PROJECTION_SCHEMA]).then(() => backfillProjections(conn)).catch((e) => { schemaReady.delete(conn); throw e; }));
+  }
   return schemaReady.get(conn);
 }
 
@@ -143,7 +146,11 @@ export function buildQuery(q, { select = 'path, id, data, ver', countOnly = fals
   const filters = q.filters || [];
   for (const w of filters) where.push(filterSql(w, args));
   // 🛡️ عزل الفروع على السيرفر (بيتحط من handler.js بس، مش من المتصفح)
-  if (q.__scope) { where.push(`COALESCE(${expr(q.__scope.f)}, 'main') = ?`); args.push(String(q.__scope.v)); }
+  if (q.__scope) {
+    // any: أي شرط منهم يكفي (مثلاً تذكرة فرعي أو تذكرة متسجلة باسمي كفني/مركز)
+    const conds = q.__scope.any || [[q.__scope.f, q.__scope.v, true]];
+    where.push(`(${conds.map(([f, v, dflt]) => { args.push(String(v)); return dflt ? `COALESCE(${expr(f)}, 'main') = ?` : `${expr(f)} = ?`; }).join(' OR ')})`);
+  }
   // ⚡ تحديث جزئي: المستندات اللي اتغيرت بعد رقم معيّن بس
   if (Number.isInteger(q.sinceSeq) && q.sinceSeq >= 0) { where.push('seq > ?'); args.push(q.sinceSeq); }
   let orders = effectiveOrders(filters, q.orders || []);

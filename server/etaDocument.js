@@ -23,7 +23,7 @@
 // العام المعروف لأنظمة الفوترة الإلكترونية المشابهة زي السعودية والهند)
 // ومحتاج تأكيد بند بند.
 
-export function buildETADocument(invoice, { issuerInfo, branchInfo } = {}) {
+export function buildETADocument(invoice, { issuerInfo = undefined, branchInfo = undefined } = {}) {
   // TODO: تأكيد كل اسم حقل وشكله الدقيق مقابل استجابة GetDocumentTypeVersion
   return {
     issuer: {

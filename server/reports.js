@@ -1,14 +1,19 @@
+// @ts-check
 // 📊 تقارير بتتحسب على السيرفر بـ SQL (أسرع بكتير من تحميل آلاف الصفوف في المتصفح)
 import { tsFromMillis } from '../src/firebase/turso/wire.js';
 import { cairoDay, cairoDayStartMs } from './backup.js';
 
 const J = (f) => `json_extract(data, '$.${f}')`;
 const num = (f) => `COALESCE(CAST(${J(f)} AS REAL), 0)`;
+/**
+ * @typedef {{ from?: string, to?: string, warehouseId?: string }} RangeArgs  فترة بالأيام (YYYY-MM-DD بتوقيت القاهرة) + فرع اختياري
+ * @typedef {string[] & { ms: number[] }} TsRange  [بداية, نهاية] كـ timestamps + نفس الحدود بالملّي ثانية
+ */
+/** @returns {TsRange} */
 const range = (from, to) => {
   const a = cairoDayStartMs(from || cairoDay(new Date(Date.now() - 29 * 86400000)));
   const b = cairoDayStartMs(cairoDay(new Date(cairoDayStartMs(to || cairoDay()) + 36 * 3600000)));
-  const out = [tsFromMillis(a), tsFromMillis(b)];
-  out.ms = [a, b];
+  const out = /** @type {TsRange} */ (Object.assign([tsFromMillis(a), tsFromMillis(b)], { ms: [a, b] }));
   return out;
 };
 
@@ -37,6 +42,7 @@ function maintenanceSql(isoA, isoB, a, b, wh = '') {
   };
 }
 
+/** @param {any} c @param {RangeArgs} [args] */
 export async function maintenanceRevenue(c, { from, to, warehouseId = '' } = {}) {
   const r = range(from, to); const [a, b] = r;
   const q = maintenanceSql(new Date(r.ms[0]).toISOString(), new Date(r.ms[1]).toISOString(), a, b, warehouseId);
@@ -45,18 +51,17 @@ export async function maintenanceRevenue(c, { from, to, warehouseId = '' } = {})
 }
 
 /** مبيعات + تكلفة + مصروفات + صافي ربح لكل فرع (31 و33) */
+/** @param {any} c @param {RangeArgs} [args] */
 export async function branchReport(c, { from, to } = {}) {
   const r0 = range(from, to); const [a, b] = r0;
   const mq = maintenanceSql(new Date(r0.ms[0]).toISOString(), new Date(r0.ms[1]).toISOString(), a, b);
   const [sales, cogs, exp, tick, maint] = await c.batch([
-    { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh, COUNT(*) AS invoices, TOTAL(COALESCE(${J('finalTotal')}, ${J('total')}, 0)) AS revenue, TOTAL(${num('remaining')}) AS unpaid, TOTAL(${num('taxAmount')}) AS tax
-            FROM docs WHERE parent = 'transactions' AND ${J('type')} = 'sell' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ? GROUP BY wh`, args: [a, b] },
-    { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh,
-              TOTAL(CASE WHEN json_extract(i.value, '$.isService') = 1 OR json_extract(i.value, '$.underWarranty') = 1 THEN 0 ELSE COALESCE(CAST(json_extract(i.value, '$.cost') AS REAL), 0) * COALESCE(CAST(json_extract(i.value, '$.quantity') AS REAL), 1) END) AS cost,
-              SUM(CASE WHEN json_extract(i.value, '$.isService') = 1 OR json_extract(i.value, '$.underWarranty') = 1 THEN 0 WHEN json_extract(i.value, '$.cost') IS NULL THEN 1 ELSE 0 END) AS missingCost
-            FROM docs, json_each(docs.data, '$.items') AS i WHERE docs.parent = 'transactions' AND ${J('type')} = 'sell' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ? GROUP BY wh`, args: [a, b] },
+    // 🗃️ من جدول sales_facts (أعمدة مفهرسة) بدل فك JSON كل فاتورة وكل صنف فيها
+    { sql: `SELECT wh, COUNT(*) AS invoices, TOTAL(total) AS revenue, TOTAL(remaining) AS unpaid, TOTAL(tax) AS tax
+            FROM sales_facts WHERE type = 'sell' AND ts >= ? AND ts < ? GROUP BY wh`, args: [a, b] },
+    { sql: `SELECT wh, TOTAL(cost) AS cost, TOTAL(missing_cost) AS missingCost FROM sales_facts WHERE type = 'sell' AND ts >= ? AND ts < ? GROUP BY wh`, args: [a, b] },
     { sql: `SELECT COALESCE(${J('warehouseId')}, 'main') AS wh, TOTAL(${num('amount')}) AS expenses FROM docs WHERE parent = 'expenses' AND ${J('date')} >= ? AND ${J('date')} < ? GROUP BY wh`, args: [a, b] },
-    { sql: `SELECT COALESCE(${J('assignedCenter')}, ${J('warehouseId')}, 'main') AS wh, COUNT(*) AS tickets FROM docs WHERE parent = 'tickets' AND ${J('createdAt')} >= ? AND ${J('createdAt')} < ? GROUP BY wh`, args: [a, b] },
+    { sql: `SELECT center AS wh, COUNT(*) AS tickets FROM ticket_facts WHERE created >= ? AND created < ? GROUP BY center`, args: [a, b] },
     mq,
   ]);
   const out = {};
@@ -97,6 +102,7 @@ export async function deadStock(c, { days = 90, warehouseId = '' } = {}) {
 }
 
 /** عمولات الفنيين: التذاكر اللي اتسلمت في الفترة لكل فني (28) */
+/** @param {any} c @param {RangeArgs} [args] */
 export async function commissions(c, { from, to, warehouseId = '' } = {}) {
   const r = range(from, to); const [a, b] = r;
   const isoA = new Date(r.ms[0]).toISOString(); const isoB = new Date(r.ms[1]).toISOString();
@@ -111,6 +117,7 @@ export async function commissions(c, { from, to, warehouseId = '' } = {}) {
 }
 
 /** فحص الضمان بالسيريال: اتباع إمتى ومن أنهي فرع ومين باعه (29) */
+/** @param {any} c @param {{ serial?: string }} [args] */
 export async function warrantyLookup(c, { serial } = {}) {
   const s = String(serial || '').trim();
   if (s.length < 3) return [];
@@ -127,17 +134,18 @@ export async function warrantyLookup(c, { serial } = {}) {
 }
 
 /** ملخص يوم (للتقرير على واتساب) (35) */
+/** @param {any} c @param {{ day?: string, warehouseId?: string }} [args] */
 export async function dailyStats(c, { day, warehouseId = '' } = {}) {
   const d = day || cairoDay();
   const r = range(d, d); const [a, b] = r;
   const W = (col) => (warehouseId ? ` AND ${col} = ?` : '');
   const A = (...x) => (warehouseId ? [...x, warehouseId] : x);
-  const txWh = `COALESCE(${J('warehouseId')}, 'main')`; const tkWh = `COALESCE(${J('assignedCenter')}, ${J('warehouseId')}, 'main')`;
+  const txWh = `COALESCE(${J('warehouseId')}, 'main')`;
   const mq = maintenanceSql(new Date(r.ms[0]).toISOString(), new Date(r.ms[1]).toISOString(), a, b, warehouseId);
   const [s, t, done, e, m] = await c.batch([
-    { sql: `SELECT COUNT(*) AS n, TOTAL(COALESCE(${J('finalTotal')}, ${J('total')}, 0)) AS sum FROM docs WHERE parent = 'transactions' AND ${J('type')} = 'sell' AND ${J('timestamp')} >= ? AND ${J('timestamp')} < ?${W(txWh)}`, args: A(a, b) },
-    { sql: `SELECT COUNT(*) AS n FROM docs WHERE parent = 'tickets' AND ${J('createdAt')} >= ? AND ${J('createdAt')} < ?${W(tkWh)}`, args: A(a, b) },
-    { sql: `SELECT COUNT(*) AS n FROM docs WHERE parent = 'tickets' AND ${J('status')} = 'delivered_to_customer' AND ${J('updatedAt')} >= ? AND ${J('updatedAt')} < ?${W(tkWh)}`, args: A(a, b) },
+    { sql: `SELECT COUNT(*) AS n, TOTAL(total) AS sum FROM sales_facts WHERE type = 'sell' AND ts >= ? AND ts < ?${W('wh')}`, args: A(a, b) },
+    { sql: `SELECT COUNT(*) AS n FROM ticket_facts WHERE created >= ? AND created < ?${W('center')}`, args: A(a, b) },
+    { sql: `SELECT COUNT(*) AS n FROM ticket_facts WHERE status = 'delivered_to_customer' AND updated >= ? AND updated < ?${W('center')}`, args: A(a, b) },
     { sql: `SELECT TOTAL(${num('amount')}) AS sum FROM docs WHERE parent = 'expenses' AND ${J('date')} >= ? AND ${J('date')} < ?${W(txWh)}`, args: A(a, b) },
     mq,
   ]);
@@ -164,6 +172,7 @@ export const normAr = (s) => AR.reduce((t, [a, b]) => t.replace(new RegExp(a, 'g
 const sqlNorm = (e) => AR.slice(0, 5).reduce((x, [a, b]) => a.startsWith('[') ? [...a.slice(1, -1)].reduce((y, ch) => `replace(${y}, '${ch}', '${b}')`, x) : `replace(${x}, '${a}', '${b}')`, `lower(${e})`);
 const SEARCH_FIELDS = { inventory: ['name', 'serialNumber', 'category', 'location', 'notes'], customers: ['name', 'phone', 'email'], tickets: ['ticketNumber', 'customerName', 'customerPhone', 'device', 'deviceModel', 'serialNumber'] };
 
+/** @param {any} c @param {{ coll?: string, text?: string, limit?: number, warehouseId?: string, includeDeleted?: boolean }} [args] */
 export async function search(c, { coll, text, limit = 50, warehouseId = '', includeDeleted = false } = {}) {
   const fields = SEARCH_FIELDS[coll];
   if (!fields) return [];
@@ -189,6 +198,7 @@ export async function search(c, { coll, text, limit = 50, warehouseId = '', incl
  * قبل كده شاشة «حركة الصنف» كانت بتحمّل كل فواتير وتحويلات ومرتجعات الفترة (لحد 60 ألف مستند)
  * عشان تلاقي صنف واحد — ده كان أكبر مستهلك لحصة القراءات المجانية.
  */
+/** @param {any} c @param {{ itemId?: string, serial?: string, from?: string, to?: string }} [args] */
 export async function itemMovementDocs(c, { itemId = '', serial = '', from, to } = {}) {
   const [a, b] = range(from, to);
   const id = String(itemId); const sn = String(serial);

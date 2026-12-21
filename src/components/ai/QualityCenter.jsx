@@ -13,12 +13,14 @@ import { ticketWarehouseOf } from '../../utils/liveStats';
 const DAY = 86400000;
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const pct = (x) => (x === null || x === undefined ? '—' : `${Math.round(x * 100)}%`);
+/** @type {any[][]} */
 const PRESETS = [
   ['month', 'الشهر ده', (n) => [new Date(n.getFullYear(), n.getMonth(), 1), n]],
   ['last_month', 'الشهر اللي فات', (n) => [new Date(n.getFullYear(), n.getMonth() - 1, 1), new Date(n.getFullYear(), n.getMonth(), 0)]],
   ['30', 'آخر 30 يوم', (n) => [new Date(n.getFullYear(), n.getMonth(), n.getDate() - 29), n]],
   ['90', 'آخر 90 يوم', (n) => [new Date(n.getFullYear(), n.getMonth(), n.getDate() - 89), n]],
 ];
+/** @type {any[][]} */
 const TABS = [
   ['overview', 'نظرة عامة', <Award size={14} key="i" />], ['aging', 'أعمار التذاكر', <Clock size={14} key="i" />],
   ['repeats', 'الأجهزة اللي رجعت', <Repeat size={14} key="i" />], ['faults', 'أعطال الموديلات', <Bug size={14} key="i" />],
@@ -29,6 +31,7 @@ const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dar
 const th = 'p-2 text-[11px] text-slate-500 font-bold';
 const td = 'p-2 text-xs';
 
+/** @param {Record<string, any>} props */
 function Kpi({ label, value, sub, cls = 'from-teal-500 to-teal-700', i = 0 }) {
   return (
     <div className={`anim-up card-lift rounded-2xl p-4 text-white bg-gradient-to-br ${cls}`} style={{ '--d': `${i * 50}ms` }}>
@@ -39,6 +42,7 @@ function Kpi({ label, value, sub, cls = 'from-teal-500 to-teal-700', i = 0 }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 function ScoreTable({ rows, nameLabel, extra }) {
   if (!rows.length) return <p className="text-sm text-slate-400 p-4">مفيش بيانات في الفترة دي.</p>;
   return (
@@ -67,11 +71,12 @@ function ScoreTable({ rows, nameLabel, extra }) {
           ))}
         </tbody>
       </table>
-      <p className="text-[10px] text-slate-400 mt-2">الدرجة من 100: الالتزام بالـ SLA (35) + السرعة مقارنة بالباقيين (25) + عدم رجوع الأجهزة (20) + رضا العملاء (20).</p>
+      <p className="text-[11px] text-slate-400 mt-2">الدرجة من 100: الالتزام بالـ SLA (35) + السرعة مقارنة بالباقيين (25) + عدم رجوع الأجهزة (20) + رضا العملاء (20).</p>
     </div>
   );
 }
 
+/** @param {Record<string, any>} props */
 export function QualityCenter({ appUser, warehouses = [], systemSettings }) {
   const now = new Date();
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
@@ -113,7 +118,7 @@ export function QualityCenter({ appUser, warehouses = [], systemSettings }) {
   const rep = useMemo(() => {
     if (!data || !range) return null;
     const [f, t] = range;
-    const days = Math.max(1, Math.round((t - f) / DAY));
+    const days = Math.max(1, Math.round((+t - +f) / DAY));
     const repeats = repeatRepairs(data.tickets, { windowDays: 90, from: f, to: t });
     const opts = { from: f, to: t, slaHours: systemSettings?.ticketSLA, repeats, openTickets: data.open, warehouseName: whName };
     const inPeriod = data.tickets.filter((x) => { const c = x.createdAt?.toDate ? x.createdAt.toDate() : new Date(x.createdAt); return c >= f && c < t; });
@@ -262,7 +267,7 @@ ${rep.spikes.length ? `<h2>زيادات مفاجئة</h2><table><tr><th>المو
                   </div>
                 </div>
               ))}
-              {!rep.aging.rows.length && <p className="text-xs text-slate-400">مفيش تذاكر مفتوحة 👌</p>}
+              {!rep.aging.rows.length && <p className="text-xs text-slate-400">مفيش تذاكر مفتوحة </p>}
             </div>
           </div>
           <div className={card}>
@@ -280,7 +285,7 @@ ${rep.spikes.length ? `<h2>زيادات مفاجئة</h2><table><tr><th>المو
         <div className={card}>
           <p className="text-sm font-black text-slate-700 dark:text-slate-200 mb-1">أجهزة رجعت تاني خلال 90 يوم من آخر إصلاح ({rep.repeats.length})</p>
           <p className="text-[11px] text-slate-500 mb-3">بالمطابقة بالسيريال، أو برقم العميل + الموديل لو مفيش سيريال. "نفس العطل" = غالبًا الإصلاح الأول ماكانش كامل.</p>
-          {!rep.repeats.length && <p className="text-xs text-slate-400">مفيش أجهزة رجعت في الفترة دي 👌</p>}
+          {!rep.repeats.length && <p className="text-xs text-slate-400">مفيش أجهزة رجعت في الفترة دي </p>}
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-right">
               {rep.repeats.length > 0 && <thead className="bg-slate-50 dark:bg-slate-900"><tr><th className={th}>التذكرة الجديدة</th><th className={th}>الجهاز</th><th className={th}>بعد</th><th className={th}>الإصلاح السابق</th><th className={th}>الفني السابق</th><th className={th}>المركز</th><th className={th}>نفس العطل؟</th></tr></thead>}
@@ -311,14 +316,14 @@ ${rep.spikes.length ? `<h2>زيادات مفاجئة</h2><table><tr><th>المو
                   <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-700 mt-1 overflow-hidden"><div className="h-full bg-teal-500" style={{ width: `${(f.count / rep.faults[0].count) * 100}%` }} /></div>
                 </div>
               ))}
-              {!rep.faults.length && <p className="text-xs text-slate-400">لا يوجد</p>}
+              {!rep.faults.length && <p className="text-xs text-slate-400">مفيش</p>}
             </div>
           </div>
           <div className={card}>
             <p className="text-sm font-black text-rose-700 dark:text-rose-300 mb-2 flex items-center gap-1.5"><AlertTriangle size={14} /> زيادات مفاجئة (مقارنة بالفترة اللي قبلها)</p>
             {!rep.spikes.length && <p className="text-xs text-slate-400">مفيش زيادات غير طبيعية.</p>}
             {rep.spikes.map((s) => <p key={`${s.model}|${s.fault}`} className="text-xs py-1 border-b border-slate-50 dark:border-slate-700">«{s.fault}» على <b>{s.model}</b>: {s.count} {s.previous ? `بدل ${s.previous} (×${s.factor.toFixed(1)})` : '(جديد)'}</p>)}
-            <p className="text-[10px] text-slate-400 mt-2">مفيد ترفعه للمصنع لو موديل معيّن بيتكرر فيه نفس العيب.</p>
+            <p className="text-[11px] text-slate-400 mt-2">مفيد ترفعه للمصنع لو موديل معيّن بيتكرر فيه نفس العيب.</p>
           </div>
         </div>
       )}
@@ -333,13 +338,13 @@ ${rep.spikes.length ? `<h2>زيادات مفاجئة</h2><table><tr><th>المو
           </div>
           <div className={card}>
             <p className="text-sm font-black text-slate-700 dark:text-slate-200 mb-2">أقل التقييمات (محتاجة متابعة)</p>
-            {!rep.satisfaction.lowest?.length && <p className="text-xs text-slate-400">مفيش تقييمات ضعيفة 👌</p>}
+            {!rep.satisfaction.lowest?.length && <p className="text-xs text-slate-400">مفيش تقييمات ضعيفة </p>}
             {(rep.satisfaction.lowest || []).map((x) => (
               <button key={x.id} type="button" onClick={() => requestNavigation('tickets', { kind: 'ticket', id: x.id })} className="w-full text-right text-xs px-2 py-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20">
                 <b className="text-rose-600">{x.score.toFixed(1)}</b> · {x.ticketNumber} {x.comment ? `— «${x.comment.slice(0, 100)}»` : ''}
               </button>
             ))}
-            <p className="text-[10px] text-slate-400 mt-2">المصدر: تقييم المتابعة اللي الكول سنتر بيسجله في التذكرة (1-10)، أو تقييم العميل من رابط التقييم لو موجود.</p>
+            <p className="text-[11px] text-slate-400 mt-2">المصدر: تقييم المتابعة اللي الكول سنتر بيسجله في التذكرة (1-10)، أو تقييم العميل من رابط التقييم لو موجود.</p>
           </div>
         </>
       )}
@@ -347,7 +352,7 @@ ${rep.spikes.length ? `<h2>زيادات مفاجئة</h2><table><tr><th>المو
       {rep && tab === 'technicians' && (
         <div className={card}>
           <p className="text-sm font-black text-slate-700 dark:text-slate-200 mb-2">تقييم الفنيين للفترة</p>
-          <ScoreTable rows={rep.techs} nameLabel="الفني" extra={{ label: 'قيمة الإصلاحات', render: (r) => `${Math.round(r.revenue).toLocaleString()} ج` }} />
+          <ScoreTable rows={rep.techs} nameLabel="الفني" extra={{ label: 'قيمة الإصلاحات', render: (r) => `${Math.round(r.revenue).toLocaleString('en-US')} ج` }} />
         </div>
       )}
 

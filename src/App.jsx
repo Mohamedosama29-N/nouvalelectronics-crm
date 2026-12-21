@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { InstallAppButton } from './components/common/InstallAppButton';
 import { NO_BRANCH, NO_BRANCH_LABEL, setPartsSourceWarehouse } from './utils/branch';
+import { parseHash, setHash } from './utils/router';
 
 import {
   collection, getDoc, doc, onSnapshot
@@ -60,7 +61,7 @@ import { onMessageListener, requestNotificationPermission } from './utils/messag
 import {} from './utils/offlineDb';
 import { syncManager } from './utils/syncManager';
 import { clearUserFromStorage, loadUserFromStorage, saveUserToStorage } from './utils/userStorage';
-import { onNavigate } from './utils/appEvents';
+import { onNavigate, requestNavigation } from './utils/appEvents';
 
 // 🛠️ FIX (أداء): الصفحات دي كانت كلها بتتحمّل مع أول تحميل للتطبيق حتى
 // لو المستخدم فاتح شاشة واحدة بس (مثلاً الداشبورد). دلوقتي كل صفحة بتتحمّل
@@ -134,7 +135,8 @@ export default function App() {
   const [showChangePass, setShowChangePass] = useState(false);
   
 const [currentView, setCurrentView] = useState(() => {
-  // 📱 اختصارات التطبيق (?view=my_tickets) ليها الأولوية، وبعدها آخر صفحة كانت مفتوحة
+  // 🔗 اللينك (#/tickets) أولاً، بعده اختصارات التطبيق (?view=my_tickets)، وبعدها آخر صفحة كانت مفتوحة
+  const fromHash = parseHash().view; if (fromHash) return fromHash;
   try { const v = new URLSearchParams(window.location.search).get('view'); if (v && /^[a-z_]+$/.test(v)) return v; } catch { /* */ }
   // محاولة استعادة الصفحة من localStorage
   const savedView = localStorage.getItem('nouval_current_view');
@@ -144,9 +146,30 @@ const [currentView, setCurrentView] = useState(() => {
 // حفظ الصفحة الحالية في localStorage عند تغييرها
 useEffect(() => {
   localStorage.setItem('nouval_current_view', currentView);
+  // 🔗 اللينك بيتبع الصفحة (كل تنقّل = خطوة في «رجوع»)؛ أول مرة بنستبدل من غير ما نزوّد خطوة
+  const h = parseHash();
+  if (h.view !== currentView) setHash(currentView, null, { replace: !h.view });
 }, [currentView]);
 
+// ⬅️ زرار «رجوع/للأمام» في المتصفح والموبايل
+useEffect(() => {
+  const onPop = () => {
+    const { view, id } = parseHash();
+    if (!view) return;
+    setCurrentView(view);
+    if (view === 'tickets' && id) requestNavigation('tickets', { kind: 'ticket', id });
+  };
+  window.addEventListener('popstate', onPop);
+  // لينك تذكرة مباشر (#/tickets/<id>) أول ما السيستم يفتح
+  const first = parseHash();
+  if (first.view === 'tickets' && first.id) setTimeout(() => requestNavigation('tickets', { kind: 'ticket', id: first.id }), 0);
+  return () => window.removeEventListener('popstate', onPop);
+}, []);
 
+
+  // 🧭 مجموعات القائمة الجانبية المطوية (بتتفتكر على الجهاز)
+  const [collapsedNav, setCollapsedNav] = useState(() => { try { return JSON.parse(localStorage.getItem('nouval_nav_collapsed') || '{}'); } catch { return {}; } });
+  const toggleNavGroup = (id) => setCollapsedNav((c) => { const n = { ...c, [id]: !c[id] }; try { localStorage.setItem('nouval_nav_collapsed', JSON.stringify(n)); } catch { /* */ } return n; });
   const [viewedUser, setViewedUser] = useState(null);
   // ✨ ميزة جديدة: ربط التذكرة بالفاتورة - بيانات مؤقتة بتتنقل من شاشة
   // التذاكر لشاشة نقطة البيع لما يتم إنشاء فاتورة من تذكرة صيانة
@@ -163,8 +186,8 @@ useEffect(() => {
   });
   
   const [warehouses, setWarehouses] = useState([{id: 'main', name: 'المخزن الرئيسي'}]);
-  const [warehouseMap, setWarehouseMap] = useState({'main': 'المخزن الرئيسي', [NO_BRANCH]: NO_BRANCH_LABEL});
-  const [systemSettings, setSystemSettings] = useState({ 
+  const [warehouseMap, setWarehouseMap] = useState(/** @type {Record<string, any>} */ ({'main': 'المخزن الرئيسي', [NO_BRANCH]: NO_BRANCH_LABEL}));
+  const [systemSettings, setSystemSettings] = useState(/** @type {Record<string, any>} */ ({ 
     systemName: 'نوڤال ERP', 
     storeName: 'نوڤال للإلكترونيات', 
     invoiceLogo: '',
@@ -218,7 +241,7 @@ useEffect(() => {
     },
     // ✨ ميزة جديدة: رابط خدمة إرسال البريد الإلكتروني (كان الرابط قبل كده وهمي وثابت)
     emailWebhookUrl: ''
-  });
+  }));
 
   // تفعيل/إلغاء الوضع الداكن
   useEffect(() => {
@@ -298,14 +321,14 @@ useEffect(() => {
       setIsOnline(true);
       syncManager.syncAll().then(result => {
         if (result.synced > 0) {
-          showSuccess(`تمت مزامنة ${result.synced} عملية بنجاح`);
+          showSuccess(`تمت مزامنة ${result.synced} عملية`);
         }
       });
     };
     const handleOffline = () => {
       setIsOnline(false);
       showWarning(
-        "أنت غير متصل بالإنترنت الآن. أي عملية إضافة أو تعديل أو حذف ستفشل ولن تُحفظ تلقائياً حتى يعود الاتصال، فيرجى الانتظار قبل المتابعة.",
+        "أنت غير متصل بالإنترنت الآن. أي عملية إضافة أو تعديل أو حذف ستفشل ولن تُحفظ تلقائياً حتى يعود الاتصال، فمن فضلك استنى قبل المتابعة.",
         "انقطع الاتصال بالإنترنت"
       );
     };
@@ -488,7 +511,7 @@ useEffect(() => {
      endSession();
      setAppUser(null);
      setCurrentView('dashboard');
-     showSuccess("تم تسجيل الخروج بنجاح");
+     showSuccess("تم تسجيل الخروج");
   };
 
   // ✨ ميزة جديدة: تسجيل خروج تلقائي بعد فترة خمول (مفيد للأجهزة المشتركة
@@ -689,172 +712,87 @@ useEffect(() => {
              </div>
           </div>
           
-          <nav className="p-4 flex-1 space-y-1 overflow-y-auto custom-scrollbar">
-             <p className="px-3 text-[10px] font-bold text-slate-500 uppercase mb-2 mt-2">القائمة الرئيسية</p>
-             
-             {[
-               { id: 'dashboard', label: 'لوحة التحكم', icon: LayoutDashboard, permission: 'viewDashboard' },
-               { id: 'inventory', label: 'إدارة المخزون', icon: Package, permission: 'viewInventory' },
-               { id: 'transfers', label: 'التحويلات المخزنية', icon: ArrowRightLeft, permission: 'viewTransfers' },
-               { id: 'transactions', label: 'نقطة البيع', icon: Receipt, permission: 'viewPOS' },
-               { id: 'customers', label: 'سجل العملاء', icon: Users, permission: 'viewCustomers' },
-               { id: 'tickets', label: 'تذاكر الصيانة', icon: MessageSquare, permission: 'manageTickets' },
-               { id: 'callcenter', label: 'الكول سنتر', icon: PhoneCall, permission: 'manageTickets' },
-               { id: 'network', label: 'شبكة المراكز والضمان', icon: Network, permission: 'viewNetwork' },
-               { id: 'center_portal', label: 'بوابة المركز', icon: Building2, permission: 'centerPortal' },
-               { id: 'my_tickets', label: 'تذاكري', icon: Wrench, permission: 'myTickets' },
-               { id: 'tech_hub', label: 'الفنيين والزيارات', icon: HardHat, permission: 'techHub' },
-               { id: 'accounts_hub', label: 'المشتريات والجرد والخزنة', icon: Truck, permission: 'accountsHub' },
-               { id: 'knowledge', label: 'قاعدة المعرفة والتحليلات', icon: Brain, permission: 'knowledgeHub' },
-               { id: 'security', label: 'الأمان والنسخ الاحتياطي', icon: ShieldCheck, permission: 'securityCenter' },
-               { id: 'invoices', label: 'أرشيف الفواتير', icon: FileText, permission: 'viewInvoices' },
-               { id: 'reports', label: 'التقارير', icon: History, permission: 'viewReports' },
-               { id: 'finance', label: 'الملف المالي', icon: Wallet, permission: 'viewFinance' },
-               { id: 'lowstock', label: 'النواقص', icon: AlertOctagon, permission: 'viewLowStock' },
-               { id: 'warranty_alerts', label: 'تنبيهات الضمان', icon: ShieldCheck, permission: 'viewReports' },
-               // 📊 تقارير بتتحسب على السيرفر (Turso بس)
-               ...(DB_IS_TURSO ? [{ id: 'extras', label: 'تقارير الفروع والعمولات والضمان', icon: History, permission: null }] : [])
-             ].map(item => {
-                // 📦 الموظف «مالوش مخزن» بيشوف التحويلات (طلباته بس) عشان يتابعها ويبعت تذكير أو يلغي
-                const partsRequester = item.id === 'transfers' && appUser.permissions?.requestPartsOnly === true;
-                if (item.permission && !appUser.permissions?.[item.permission] && appUser.role !== 'admin' && !partsRequester) {
-                    return null;
-                }
+          <nav className="p-3 flex-1 overflow-y-auto custom-scrollbar" aria-label="القائمة الرئيسية">
+            {(() => {
+              const P = appUser.permissions || {};
+              const isAdmin = appUser.role === 'admin';
+              const has = (perm) => isAdmin || !perm || !!P[perm];
+              const settingsPerms = ['viewSettings', 'manageSettings', 'editSystemSettings', 'editInvoiceTemplate', 'manageTechniciansList', 'manageFeesAndCategories', 'manageProductModels', 'manageFaultCodes', 'manageMaintenanceCenters', 'manageBranchesList'];
+              // 🧭 القائمة متقسّمة مجموعات بتتطوي، وكل موظف بيشوف اللي يخصه بس
+              const GROUPS = [
+                { id: 'daily', label: 'الشغل اليومي', items: [
+                  { id: 'dashboard', label: 'لوحة التحكم', icon: LayoutDashboard, ok: has('viewDashboard') },
+                  { id: 'transactions', label: 'نقطة البيع', icon: Receipt, ok: has('viewPOS') },
+                  { id: 'tickets', label: 'تذاكر الصيانة', icon: MessageSquare, ok: has('manageTickets') },
+                  { id: 'my_tickets', label: 'تذاكري', icon: Wrench, ok: has('myTickets') },
+                  { id: 'center_portal', label: 'بوابة المركز', icon: Building2, ok: has('centerPortal') },
+                  { id: 'callcenter', label: 'الكول سنتر', icon: PhoneCall, ok: has('manageTickets') },
+                ] },
+                { id: 'stock', label: 'المخزون', items: [
+                  { id: 'inventory', label: 'إدارة المخزون', icon: Package, ok: has('viewInventory') },
+                  // الموظف «مالوش مخزن» بيشوف التحويلات (طلباته بس) عشان يتابعها
+                  { id: 'transfers', label: 'التحويلات المخزنية', icon: ArrowRightLeft, ok: has('viewTransfers') || P.requestPartsOnly === true },
+                  { id: 'lowstock', label: 'النواقص', icon: AlertOctagon, ok: has('viewLowStock') },
+                  { id: 'returns', label: 'المرتجعات', icon: RotateCcw, ok: has('viewReturns') },
+                  { id: 'returns_warehouse', label: 'مخزن المرتجعات', icon: RotateCcw, ok: has('viewReturnsWarehouse') },
+                ] },
+                { id: 'customers', label: 'العملاء والصيانة', items: [
+                  { id: 'customers', label: 'سجل العملاء', icon: Users, ok: has('viewCustomers') },
+                  { id: 'tech_hub', label: 'الفنيين والزيارات', icon: HardHat, ok: has('techHub') },
+                  { id: 'network', label: 'شبكة المراكز والضمان', icon: Network, ok: has('viewNetwork') },
+                  { id: 'warranty_alerts', label: 'تنبيهات الضمان', icon: ShieldCheck, ok: has('viewReports') },
+                  { id: 'knowledge', label: 'قاعدة المعرفة', icon: Brain, ok: has('knowledgeHub') },
+                ] },
+                { id: 'money', label: 'الحسابات والتقارير', items: [
+                  { id: 'invoices', label: 'أرشيف الفواتير', icon: FileText, ok: has('viewInvoices') },
+                  { id: 'finance', label: 'الملف المالي', icon: Wallet, ok: has('viewFinance') },
+                  { id: 'accounts_hub', label: 'المشتريات والجرد والخزنة', icon: Truck, ok: has('accountsHub') },
+                  { id: 'reports', label: 'التقارير', icon: History, ok: has('viewReports') },
+                  ...(DB_IS_TURSO ? [{ id: 'extras', label: 'تقارير الفروع والعمولات', icon: History, ok: true }] : []),
+                ] },
+                { id: 'admin', label: 'الإدارة', items: [
+                  { id: 'users', label: 'الموظفين والصلاحيات', icon: UserCog, ok: has('manageUsers') },
+                  { id: 'warehouses', label: 'الفروع', icon: Store, ok: has('manageWarehouses') },
+                  { id: 'settings', label: 'الإعدادات', icon: Settings, ok: isAdmin || settingsPerms.some((k) => P[k]) },
+                  { id: 'security', label: 'الأمان والنسخ الاحتياطي', icon: ShieldCheck, ok: has('securityCenter') },
+                ] },
+              ].map((g) => ({ ...g, items: g.items.filter((i) => i.ok) })).filter((g) => g.items.length);
+              const single = GROUPS.length === 1;
+              return GROUPS.map((g) => {
+                const active = g.items.some((i) => i.id === currentView);
+                const open = single || active || !collapsedNav[g.id];
                 return (
-                    <button 
-                      key={item.id} 
-                      onClick={()=>{setCurrentView(item.id); setIsMobileOpen(false);}} 
-                      className={`w-full px-4 py-2.5 rounded-xl flex items-center gap-3 transition-all duration-200 font-bold text-sm ${
-                        currentView === item.id 
-                          ? 'bg-teal-600 text-white shadow-lg shadow-teal-600/20' 
-                          : 'hover:bg-slate-800 hover:text-white text-slate-400'
-                      }`}
-                    >
-                      <item.icon size={18} className={currentView === item.id ? 'text-white' : 'opacity-70'}/> 
-                      <span className="flex-1 text-right">{item.label}</span>
-                      {currentView === item.id && <ChevronDown size={14} className="rotate-270"/>}
-                    </button>
+                  <div key={g.id} className="mb-2">
+                    {!single && (
+                      <button type="button" aria-expanded={open} onClick={() => toggleNavGroup(g.id)}
+                        className="w-full flex items-center justify-between px-3 py-2 text-[11px] font-bold text-slate-500 hover:text-slate-300 tracking-wide">
+                        <span>{g.label}</span>
+                        <ChevronDown size={13} className={`transition-transform ${open ? '' : 'rotate-90'}`} />
+                      </button>
+                    )}
+                    {open && (
+                      <div className="space-y-0.5">
+                        {g.items.map((item) => {
+                          const on = currentView === item.id;
+                          return (
+                            <button key={item.id} aria-current={on ? 'page' : undefined}
+                              onClick={() => { setCurrentView(item.id); setIsMobileOpen(false); }}
+                              className={`w-full px-3 py-2 rounded-lg flex items-center gap-3 transition-colors font-bold text-sm ${on ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}>
+                              <item.icon size={17} className={on ? 'text-white' : 'opacity-70'} />
+                              <span className="flex-1 text-right truncate">{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
-             })}
-             
-             {/* عرض قسم الإدارة للمستخدمين الذين لديهم صلاحيات إدارية */}
-{(appUser.role === 'admin' || 
-  appUser.permissions?.manageSettings || 
-  appUser.permissions?.manageWarehouses || 
-  appUser.permissions?.manageUsers ||
-  appUser.permissions?.viewSettings ||
-  appUser.permissions?.editSystemSettings ||
-  appUser.permissions?.editInvoiceTemplate ||
-  appUser.permissions?.manageTechniciansList ||
-  appUser.permissions?.manageFeesAndCategories ||
-  appUser.permissions?.manageProductModels ||
-  appUser.permissions?.manageFaultCodes ||
-  appUser.permissions?.manageMaintenanceCenters ||
-  appUser.permissions?.manageBranchesList) && (
-   <>
-      <p className="px-3 text-[10px] font-bold text-slate-500 uppercase mb-2 mt-6">الإدارة</p>
-      
-      
-
-
-
-      {/* ✅ زر إدارة المرتجعات */}
-      {(appUser.permissions?.viewReturns || appUser.role === 'admin') && (
-        <button
-          onClick={() => {
-            setCurrentView('returns');
-            setIsMobileOpen(false);
-          }}
-          className={`w-full px-4 py-2.5 rounded-xl flex items-center gap-3 transition-all duration-200 font-bold text-sm ${
-            currentView === 'returns'
-              ? 'bg-teal-600 text-white shadow-lg shadow-teal-600/20'
-              : 'hover:bg-slate-800 hover:text-white text-slate-400'
-          }`}
-        >
-          <RotateCcw size={18} className={currentView === 'returns' ? 'text-white' : 'opacity-70'} />
-          <span className="flex-1 text-right">إدارة المرتجعات</span>
-        </button>
-      )}
-
-      {/* زر إدارة الفروع */}
-      {(appUser.role === 'admin' || appUser.permissions?.manageWarehouses) && (
-        <button 
-          onClick={()=>{setCurrentView('warehouses'); setIsMobileOpen(false);}} 
-          className={`w-full px-4 py-2.5 rounded-xl flex items-center gap-3 transition-all duration-200 font-bold text-sm ${
-            currentView === 'warehouses' 
-              ? 'bg-teal-600 text-white shadow-lg shadow-teal-600/20' 
-              : 'hover:bg-slate-800 hover:text-white text-slate-400'
-          }`}
-        >
-          <Store size={18} className={currentView === 'warehouses' ? 'text-white' : 'opacity-70'}/> 
-          <span className="flex-1 text-right">إدارة الفروع</span>
-        </button>
-      )}
-      
-      {/* زر الموظفين والصلاحيات */}
-      {(appUser.role === 'admin' || appUser.permissions?.manageUsers) && (
-        <button 
-          onClick={()=>{setCurrentView('users'); setIsMobileOpen(false);}} 
-          className={`w-full px-4 py-2.5 rounded-xl flex items-center gap-3 transition-all duration-200 font-bold text-sm ${
-            currentView === 'users' 
-              ? 'bg-teal-600 text-white shadow-lg shadow-teal-600/20' 
-              : 'hover:bg-slate-800 hover:text-white text-slate-400'
-          }`}
-        >
-          <UserCog size={18} className={currentView === 'users' ? 'text-white' : 'opacity-70'}/> 
-          <span className="flex-1 text-right">الموظفين والصلاحيات</span>
-        </button>
-      )}
-
-
-      {/* ✅ زر مخزن المرتجعات */}
-{(appUser.permissions?.viewReturnsWarehouse || appUser.role === 'admin') && (
-  <button
-    onClick={() => {
-      setCurrentView('returns_warehouse');
-      setIsMobileOpen(false);
-    }}
-    className={`w-full px-4 py-2.5 rounded-xl flex items-center gap-3 transition-all duration-200 font-bold text-sm ${
-      currentView === 'returns_warehouse'
-        ? 'bg-teal-600 text-white shadow-lg shadow-teal-600/20'
-        : 'hover:bg-slate-800 hover:text-white text-slate-400'
-    }`}
-  >
-    <RotateCcw size={18} className={currentView === 'returns_warehouse' ? 'text-white' : 'opacity-70'} />
-    <span className="flex-1 text-right">مخزن المرتجعات</span>
-  </button>
-)}
-      
-      {/* زر الإعدادات المركزية */}
-      {(appUser.role === 'admin' || 
-        appUser.permissions?.viewSettings || 
-        appUser.permissions?.manageSettings ||
-        appUser.permissions?.editSystemSettings ||
-        appUser.permissions?.editInvoiceTemplate ||
-        appUser.permissions?.manageTechniciansList ||
-        appUser.permissions?.manageFeesAndCategories ||
-        appUser.permissions?.manageProductModels ||
-        appUser.permissions?.manageFaultCodes ||
-        appUser.permissions?.manageMaintenanceCenters ||
-        appUser.permissions?.manageBranchesList) && (
-        <button 
-          onClick={()=>{setCurrentView('settings'); setIsMobileOpen(false);}} 
-          className={`w-full px-4 py-2.5 rounded-xl flex items-center gap-3 transition-all duration-200 font-bold text-sm ${
-            currentView === 'settings' 
-              ? 'bg-teal-600 text-white shadow-lg shadow-teal-600/20' 
-              : 'hover:bg-slate-800 hover:text-white text-slate-400'
-          }`}
-        >
-          <Settings size={18} className={currentView === 'settings' ? 'text-white' : 'opacity-70'}/> 
-          <span className="flex-1 text-right">الإعدادات المركزية</span>
-        </button>
-      )}
-   </>
-)}
+              });
+            })()}
           </nav>
           
           {/* ملف المستخدم في sidebar */}
-          <div className="p-4 border-t border-slate-700 bg-slate-900/50">
+          <div className="p-3 border-t border-slate-700 bg-slate-900/50">
              <button 
                onClick={() => openProfileView(appUser)} 
                className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-slate-800 transition-colors mb-2 text-right group"
@@ -864,7 +802,7 @@ useEffect(() => {
                </div>
                <div className="flex-1 overflow-hidden">
                  <p className="text-sm font-bold text-white truncate">{appUser.name || appUser.email}</p>
-                 <p className="text-[10px] text-slate-400 truncate group-hover:text-teal-300 transition-colors">
+                 <p className="text-[11px] text-slate-400 truncate group-hover:text-teal-300 transition-colors">
                    {appUser.role === 'admin' ? 'مدير النظام' : USER_ROLES.find(r => r.key === appUser.role)?.label || 'موظف'}
                  </p>
                </div>
@@ -873,27 +811,21 @@ useEffect(() => {
             {/* 📱 تثبيت السيستم كتطبيق على الموبايل أو الكمبيوتر */}
             <InstallAppButton variant="sidebar" />
 
-            {/* زر الوضع الداكن */}
-            <button 
-              onClick={() => setDarkMode(!darkMode)}
-              className="w-full px-4 py-2 bg-slate-800 text-slate-300 font-bold flex items-center justify-center gap-2 hover:bg-slate-700 rounded-lg transition-colors text-sm mb-2"
-            >
-              {darkMode ? <Sun size={16} /> : <Moon size={16} />}
-              {darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
-            </button>
-            
-            <button
-              onClick={() => setShowChangePass(true)}
-              className="w-full px-4 py-2 bg-slate-800 text-slate-300 font-bold flex items-center justify-center gap-2 hover:bg-slate-700 rounded-lg transition-colors text-sm mb-2"
-            >
-              <KeyRound size={16} /> تغيير كلمة السر
-            </button>
-            <button 
-              onClick={handleLogout} 
-              className="w-full px-4 py-2 bg-red-500/10 text-red-400 font-bold flex items-center justify-center gap-2 hover:bg-red-500 hover:text-white rounded-lg transition-colors text-sm"
-            >
-              <LogOut size={16} /> خروج
-            </button>
+            {/* أزرار الحساب في صف واحد (كانت 4 أزرار كبيرة واخدة نص القائمة) */}
+            <div className="grid grid-cols-3 gap-1.5 mt-1">
+              <button onClick={() => setDarkMode(!darkMode)} title={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'} aria-label={darkMode ? 'الوضع الفاتح' : 'الوضع الداكن'}
+                className="h-9 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 flex items-center justify-center gap-1 text-[11px] font-bold">
+                {darkMode ? <Sun size={15} /> : <Moon size={15} />}<span>{darkMode ? 'فاتح' : 'داكن'}</span>
+              </button>
+              <button onClick={() => setShowChangePass(true)} title="تغيير كلمة السر" aria-label="تغيير كلمة السر"
+                className="h-9 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 flex items-center justify-center gap-1 text-[11px] font-bold">
+                <KeyRound size={15} /><span>الباسورد</span>
+              </button>
+              <button onClick={handleLogout} title="خروج" aria-label="خروج"
+                className="h-9 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white flex items-center justify-center gap-1 text-[11px] font-bold">
+                <LogOut size={15} /><span>خروج</span>
+              </button>
+            </div>
           </div>
         </aside>
 
@@ -908,7 +840,7 @@ useEffect(() => {
                 <Menu size={20}/>
               </button>
               <h2 className="font-bold text-slate-800 dark:text-white text-sm hidden sm:block">
-                {currentView === 'dashboard' && 'مرحباً بعودتك 👋'}
+                {currentView === 'dashboard' && 'مرحباً بعودتك '}
                 {currentView === 'inventory' && 'إدارة المخزون'}
                 {currentView === 'transfers' && 'التحويلات المخزنية'}
                 {currentView === 'transactions' && 'نقطة البيع'}
@@ -942,12 +874,12 @@ useEffect(() => {
                  className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-teal-600 hover:border-teal-300 transition-colors text-xs print:hidden"
                  aria-label="بحث سريع">
                  <SearchIcon size={14} /> بحث سريع
-                 <kbd className="text-[10px] border border-slate-200 dark:border-slate-600 rounded px-1">Ctrl K</kbd>
+                 <kbd className="text-[11px] border border-slate-200 dark:border-slate-600 rounded px-1">Ctrl K</kbd>
                </button>
                <button type="button" onClick={() => window.dispatchEvent(new Event('erp:open-palette'))} className="md:hidden p-2 rounded-lg text-slate-500 hover:text-teal-600 print:hidden" aria-label="بحث سريع"><SearchIcon size={18} /></button>
                <div className="flex items-center gap-2" title={isOnline ? '' : 'من غير نت: التعديلات بتتحفظ على الجهاز وبتتبعت لوحدها لما النت يرجع (متقفلش المتصفح بمسح البيانات)'}>
                  <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`}></span>
-                 <span className={`text-[9px] uppercase px-2 py-1 rounded border ${
+                 <span className={`text-[11px] uppercase px-2 py-1 rounded border ${
                    isOnline 
                      ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-800' 
                      : 'bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-800'
@@ -966,7 +898,7 @@ useEffect(() => {
              <div key={currentView} className="max-w-7xl mx-auto h-full pb-10 print:pb-0 animate-fade-in">
                 {REQUIRE_REAL_AUTH && appUser.role === 'admin' && !isRealSession() && (
                   <div className="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-bold print:hidden">
-                    ⚠️ الدخول الآمن (Firebase Auth) غير مفعّل على هذه الجلسة - النظام شغال بالجلسة المجهولة القديمة. راجع FIREBASE_AUTH_MIGRATION.md (نشر الدوال وصلاحية Token Creator) ثم سجّل خروج ودخول من جديد.
+                    الدخول الآمن (Firebase Auth) غير مفعّل على هذه الجلسة - النظام شغال بالجلسة المجهولة القديمة. راجع FIREBASE_AUTH_MIGRATION.md (نشر الدوال وصلاحية Token Creator) ثم سجّل خروج ودخول من جديد.
                   </div>
                 )}
                 

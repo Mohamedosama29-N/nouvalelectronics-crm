@@ -16,7 +16,7 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 const fmtDate = (ts) => {
   const d = toDate(ts);
-  return d ? d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+  return d ? d.toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '-';
 };
 
 export const RANGE_OPTIONS = [
@@ -30,10 +30,10 @@ export function formatKpi(k) {
   if (k.value === null || k.value === undefined) return '—';
   const n = Number(k.value);
   switch (k.format) {
-    case 'money': return `${Math.round(n).toLocaleString('ar-EG')} ج`;
-    case 'percent': return `${n.toLocaleString('ar-EG')}%`;
+    case 'money': return `${Math.round(n).toLocaleString('ar-EG-u-nu-latn')} ج`;
+    case 'percent': return `${n.toLocaleString('ar-EG-u-nu-latn')}%`;
     case 'text': return String(k.value);
-    default: return n.toLocaleString('ar-EG');
+    default: return n.toLocaleString('ar-EG-u-nu-latn');
   }
 }
 
@@ -354,7 +354,7 @@ const warranty = {
         headers: ['الصنف', 'السيريال', 'العميل', 'الهاتف', 'ينتهي في', 'المتبقي (يوم)'],
         rows: st.rows.map((r) => ({
           'الصنف': r.name || '-', 'السيريال': r.serialNumber || '-', 'العميل': r.customerName || '-', 'الهاتف': r.phone || '-',
-          'ينتهي في': r.endDate.toLocaleDateString('ar-EG'), 'المتبقي (يوم)': r.daysLeft
+          'ينتهي في': r.endDate.toLocaleDateString('ar-EG-u-nu-latn'), 'المتبقي (يوم)': r.daysLeft
         }))
       },
       notes: 'مبني على آخر 2000 فاتورة بيع.'

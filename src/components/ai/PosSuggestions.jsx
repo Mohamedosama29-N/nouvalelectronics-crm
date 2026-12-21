@@ -17,6 +17,7 @@ async function loadModel(warehouseId) {
 }
 
 // 🛒 "عملاء كتير بيشتروا معاه": اقتراحات للكاشير حسب السلة الحالية
+/** @param {Record<string, any>} props */
 export function PosSuggestions({ cart = [], warehouseId = 'main', onAdd }) {
   const [model, setModel] = useState(null);
   const hasItems = cart.some((i) => !i.isService);

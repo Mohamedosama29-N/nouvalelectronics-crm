@@ -119,7 +119,8 @@ const groupStats = (rows, keyFn, metric, labelFn = (k) => k) => {
 };
 
 // التقرير الكامل للفترة [from, to)
-export function buildRepairTimeReport(tickets, { from, to, slaHours = { high: 4, medium: 24, low: 72 }, warehouseName = (x) => x, scope = () => true } = {}) {
+/** @param {any[]} tickets @param {{ from?: any, to?: any, slaHours?: Record<string, number>, warehouseName?: (x: any) => any, scope?: (center: any) => boolean }} [opts] */
+export function buildRepairTimeReport(tickets, { from = undefined, to = undefined, slaHours = { high: 4, medium: 24, low: 72 }, warehouseName = (x) => x, scope = () => true } = {}) {
   const all = (tickets || []).map(analyzeTicket).filter(Boolean).filter((r) => scope(r.center));
   // 🆕 الصيانة الفعلية: التذاكر اللي «تمت الصيانة» جوه الفترة (حتى لو لسه متسلمتش)
   const fixed = all.filter((r) => r.repairedAt && r.repairedAt >= from && r.repairedAt < to);

@@ -33,6 +33,7 @@ const SOURCE_LABELS = {
 
 const PREVIEW_ROWS = 100;
 
+/** @param {Record<string, any>} props */
 function ModuleReport({ def, appUser, warehouses, systemSettings, rangeDays }) {
   const [exporting, setExporting] = useState('');
   const baseCtx = useMemo(() => makeReportContext({ user: appUser, warehouses, rangeDays, systemSettings, getSLAInfo: getTicketSLAInfo }), [appUser, warehouses, rangeDays, systemSettings]);
@@ -51,14 +52,14 @@ function ModuleReport({ def, appUser, warehouses, systemSettings, rangeDays }) {
 
   const filenameBase = `${def.label}_${new Date().toISOString().split('T')[0]}`;
   const handleExcel = () => {
-    if (!report.table.rows.length) return showError('لا توجد بيانات للتصدير');
+    if (!report.table.rows.length) return showError('مفيش بيانات للتصدير');
     setExporting('xlsx');
     const ok = exportToExcel(report.table.rows, filenameBase, def.label.slice(0, 28));
-    ok ? showSuccess(`تم تصدير ${report.table.rows.length} سجل`) : showError('حدث خطأ أثناء التصدير');
+    ok ? showSuccess(`تم تصدير ${report.table.rows.length} سجل`) : showError('حصلت مشكلة في التصدير');
     setExporting('');
   };
   const handlePdf = async () => {
-    if (!report.table.rows.length) return showError('لا توجد بيانات للتصدير');
+    if (!report.table.rows.length) return showError('مفيش بيانات للتصدير');
     setExporting('pdf');
     try {
       await exportToPDF(report.table.rows, `تقرير ${def.label}`, report.table.headers, {
@@ -67,7 +68,7 @@ function ModuleReport({ def, appUser, warehouses, systemSettings, rangeDays }) {
       showSuccess('تم تصدير PDF');
     } catch (e) {
       console.error(e);
-      showError('حدث خطأ أثناء إنشاء PDF');
+      showError('حصلت مشكلة في إنشاء PDF');
     }
     setExporting('');
   };
@@ -111,9 +112,9 @@ function ModuleReport({ def, appUser, warehouses, systemSettings, rangeDays }) {
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         {report.kpis.map((k) => (
           <div key={k.label} className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl p-4" title={k.hint}>
-            <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mb-1">{k.label}</p>
+            <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 mb-1">{k.label}</p>
             <p className={`text-xl font-black ${TONES[k.tone] || TONES.slate}`}>{formatKpi(k)}</p>
-            {k.hint && <p className="text-[9px] text-slate-400 dark:text-slate-500 mt-1">{k.hint}</p>}
+            {k.hint && <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">{k.hint}</p>}
           </div>
         ))}
       </div>
@@ -129,7 +130,7 @@ function ModuleReport({ def, appUser, warehouses, systemSettings, rangeDays }) {
       <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
           <h3 className="font-bold text-sm text-slate-700 dark:text-slate-200">التفاصيل</h3>
-          <span className="text-[10px] text-slate-400">
+          <span className="text-[11px] text-slate-400">
             {report.table.rows.length > PREVIEW_ROWS ? `عرض أول ${PREVIEW_ROWS} من ${report.table.rows.length} (التصدير بيشمل الكل)` : `${report.table.rows.length} سجل`}
           </span>
         </div>
@@ -140,12 +141,12 @@ function ModuleReport({ def, appUser, warehouses, systemSettings, rangeDays }) {
             </thead>
             <tbody className="divide-y divide-slate-50 dark:divide-slate-700">
               {shownRows.length === 0 ? (
-                <tr><td colSpan={report.table.headers.length} className="p-8 text-center text-slate-400">لا توجد بيانات في الفترة المختارة</td></tr>
+                <tr><td colSpan={report.table.headers.length} className="p-8 text-center text-slate-400">مفيش بيانات في الفترة المختارة</td></tr>
               ) : shownRows.map((r, i) => (
                 <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
                   {report.table.headers.map((h) => (
                     <td key={h} className="p-3 whitespace-nowrap max-w-xs truncate text-slate-700 dark:text-slate-300">
-                      {typeof r[h] === 'number' ? r[h].toLocaleString('ar-EG') : (r[h] ?? '-')}
+                      {typeof r[h] === 'number' ? r[h].toLocaleString('ar-EG-u-nu-latn') : (r[h] ?? '-')}
                     </td>
                   ))}
                 </tr>
@@ -153,7 +154,7 @@ function ModuleReport({ def, appUser, warehouses, systemSettings, rangeDays }) {
             </tbody>
           </table>
         </div>
-        {report.notes && <p className="px-4 py-2 text-[10px] text-slate-400 border-t border-slate-100 dark:border-slate-700">{report.notes}</p>}
+        {report.notes && <p className="px-4 py-2 text-[11px] text-slate-400 border-t border-slate-100 dark:border-slate-700">{report.notes}</p>}
       </div>
     </div>
   );
@@ -161,6 +162,7 @@ function ModuleReport({ def, appUser, warehouses, systemSettings, rangeDays }) {
 
 // مركز التقارير الحية: تقرير لكل قسم في النظام (المبيعات، الفواتير، المخزون، التذاكر،
 // التحويلات، المرتجعات، العملاء، المالية، الضمان، الفريق، المخازن)
+/** @param {Record<string, any>} props */
 export function LiveReportsHub({ appUser, warehouses = [], systemSettings }) {
   const available = useMemo(() => MODULE_REPORTS.filter((d) => canViewReport(d, appUser)), [appUser]);
   const [activeId, setActiveId] = useState(available[0]?.id);
@@ -168,7 +170,7 @@ export function LiveReportsHub({ appUser, warehouses = [], systemSettings }) {
   const def = available.find((d) => d.id === activeId) || available[0];
 
   if (!def) {
-    return <div className="p-8 text-center text-slate-400">لا توجد تقارير متاحة لصلاحياتك.</div>;
+    return <div className="p-8 text-center text-slate-400">مفيش تقارير متاحة لصلاحياتك.</div>;
   }
 
   return (

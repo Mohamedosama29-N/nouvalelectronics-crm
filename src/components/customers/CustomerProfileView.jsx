@@ -33,19 +33,22 @@ import { isValidSaleQty, readNextInvoiceNumber } from '../../utils/invoiceNumber
 import { sendWhatsApp } from '../../utils/communications';
 import { formatDate } from '../../utils/format';
 import { phoneVariants } from '../../utils/search';
+import { CustomerNewInvoiceTab } from './CustomerNewInvoiceTab';
+import { CustomerInfoTab } from './CustomerInfoTab';
 
+/** @param {Record<string, any>} props */
 export function CustomerProfileView({ customer, onClose, systemSettings, setGlobalLoading, appUser, onCheckoutSuccess, technicians = [], maintenanceCenters = [], callCenters = [] }) {
   const [activeTab, setActiveTab] = useState('info'); 
   const [history, setHistory] = useState([]);
   const [tickets, setTickets] = useState([]);
-  const [stats, setStats] = useState({ 
+  const [stats, setStats] = useState(/** @type {Record<string, any>} */ ({ 
     totalSpent: 0, 
     avgTicket: 0, 
     lastVisit: null, 
     totalTickets: 0,
     totalReturns: 0,
     favoriteProducts: []
-  });
+  }));
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [editedData, setEditedData] = useState(customer);
   const [, setAvailableTags] = useState([]);
@@ -84,7 +87,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
   // دلوقتي فيهم modal حقيقي للعرض والتعديل من نفس صفحة العميل.
   const [viewingCustomerTicket, setViewingCustomerTicket] = useState(null);
   const [editingCustomerTicket, setEditingCustomerTicket] = useState(null);
-  const [editCustomerTicketData, setEditCustomerTicketData] = useState({});
+  const [editCustomerTicketData, setEditCustomerTicketData] = useState(/** @type {Record<string, any>} */ ({}));
 
   const openEditCustomerTicket = (ticket) => {
     setEditingCustomerTicket(ticket);
@@ -138,7 +141,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
 
       await updateDoc(ticketRef, updatePayload);
       setTickets(prev => prev.map(t => t.id === editingCustomerTicket.id ? { ...t, ...updatePayload } : t));
-      showSuccess('تم تحديث التذكرة بنجاح');
+      showSuccess('تم تحديث التذكرة');
       setEditingCustomerTicket(null);
     } catch (e) {
       showError('فشل تحديث التذكرة: ' + e.message);
@@ -148,7 +151,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
 
   const [cart, setCart] = useState([]);
   const [search, setSearch] = useState('');
-  const [invoice, setInvoice] = useState({ 
+  const [invoice, setInvoice] = useState(/** @type {Record<string, any>} */ ({ 
     discount: 0, 
     discountType: 'value', 
     taxEnabled: true, 
@@ -156,7 +159,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
     technicianName: '',
     paymentMethod: 'cash',
     notes: ''
-  });
+  }));
 
   useEffect(() => {
     const loadTags = async () => {
@@ -247,11 +250,11 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
     try {
       await updateDoc(doc(db, 'customers', customer.id), editedData);
       recordAudit({ coll: 'customers', docId: customer.id, label: `تعديل بيانات العميل ${customer.name || ''}`, before: customer, patch: editedData, user: appUser });
-      showSuccess("تم تحديث بيانات العميل بنجاح");
+      showSuccess("تم تحديث بيانات العميل");
       setEditingCustomer(false);
     } catch (error) {
       console.error(error);
-      showError("حدث خطأ أثناء تحديث البيانات");
+      showError("حصلت مشكلة في تحديث البيانات");
     }
     setGlobalLoading(false);
   };
@@ -308,7 +311,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
 
   const handleCheckout = async () => {
     if (!requirePerm(appUser, 'makeSale')) return;
-      if (cart.length === 0) return showError("يرجى إضافة منتج واحد على الأقل");
+      if (cart.length === 0) return showError("من فضلك ضيف منتج واحد على الأقل");
       if (calculations.finalTotal < 0) return showError("الإجمالي لا يمكن أن يكون سالباً");
       // 🛠️ حد الخصم المسموح للموظف كان بيتشيّك في الكاشير بس — من ملف العميل أي خصم كان بيعدّي
       const dc = discountCheck(appUser, calculations.subtotal, calculations.discountAmount);
@@ -316,7 +319,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
 
       const confirmed = await showConfirm(
         'تأكيد الفاتورة',
-        `هل أنت متأكد من إصدار فاتورة بقيمة ${calculations.finalTotal} ج للعميل ${customer.name}؟`
+        `متأكد إنك عايز تطلع فاتورة بقيمة ${calculations.finalTotal} ج للعميل ${customer.name}؟`
       );
       
       if (!confirmed) return;
@@ -397,10 +400,10 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
             operator: appUser.name || appUser.email
          });
          
-         showSuccess("تم البيع وإصدار الفاتورة بنجاح");
+         showSuccess("تم البيع وإصدار الفاتورة");
       } catch(e) {
          console.error(e);
-         showError(e.message || "حدث خطأ أثناء إتمام العملية");
+         showError(e.message || "حصلت مشكلة في إتمام العملية");
       }
       setGlobalLoading(false);
   };
@@ -430,7 +433,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                   </div>
                   <div className="flex flex-wrap gap-2 mt-2">
                     {(customer.tags || []).map(tag => (
-                      <span key={tag} className="bg-white/20 px-2 py-0.5 rounded text-[10px] font-bold">
+                      <span key={tag} className="bg-white/20 px-2 py-0.5 rounded text-[11px] font-bold">
                         #{tag}
                       </span>
                     ))}
@@ -473,7 +476,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
               }
               {customer.issue && 
                 <span className="bg-rose-500/30 px-3 py-1.5 rounded-lg text-sm font-bold backdrop-blur-sm border border-white/30">
-                  ⚠️ {customer.issue}
+                  {customer.issue}
                 </span>
               }
             </div>
@@ -512,406 +515,8 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
               </button>
           </div>
 
-          <div className="p-6 flex-1 overflow-y-auto custom-scrollbar">
-              {activeTab === 'info' && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <div className="bg-teal-50 dark:bg-teal-900/30 p-4 rounded-xl">
-                      <p className="text-xs text-teal-600 dark:text-teal-400 mb-1">إجمالي المشتريات</p>
-                      <p className="text-xl font-black text-teal-800 dark:text-teal-300">{stats.totalSpent.toLocaleString()} ج</p>
-                    </div>
-                    <div className="bg-emerald-50 dark:bg-emerald-900/30 p-4 rounded-xl">
-                      <p className="text-xs text-emerald-600 dark:text-emerald-400 mb-1">متوسط الفاتورة</p>
-                      <p className="text-xl font-black text-emerald-800 dark:text-emerald-300">{stats.avgTicket.toLocaleString()} ج</p>
-                    </div>
-                    <div className="bg-purple-50 dark:bg-purple-900/30 p-4 rounded-xl">
-                      <p className="text-xs text-purple-600 dark:text-purple-400 mb-1">آخر زيارة</p>
-                      <p className="text-base font-black text-purple-800 dark:text-purple-300">{formatDate(stats.lastVisit)}</p>
-                    </div>
-                    <div className="bg-amber-50 dark:bg-amber-900/30 p-4 rounded-xl">
-                      <p className="text-xs text-amber-600 dark:text-amber-400 mb-1">عدد التذاكر</p>
-                      <p className="text-xl font-black text-amber-800 dark:text-amber-300">{stats.totalTickets}</p>
-                    </div>
-                  </div>
-                  
-                  {stats.favoriteProducts.length > 0 && (
-                    <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl">
-                      <h3 className="font-bold mb-3 flex items-center gap-2">
-                        <Award size={16} className="text-amber-500"/> المنتجات المفضلة
-                      </h3>
-                      <div className="space-y-2">
-                        {stats.favoriteProducts.map((p, idx) => (
-                          <div key={idx} className="flex justify-between items-center">
-                            <span className="text-sm">{p.name}</span>
-                            <span className="text-xs font-bold text-teal-600 dark:text-teal-400">تم شراؤها {p.count} مرة</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  
-                  {editingCustomer ? (
-                    <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl">
-                      <h3 className="font-bold mb-3 flex items-center gap-2"><Edit size={16}/> تعديل البيانات</h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <input
-                          className="border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
-                          value={editedData.name}
-                          onChange={e => setEditedData({...editedData, name: e.target.value})}
-                          placeholder="الاسم"
-                        />
-                        <input
-                          className="border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
-                          value={editedData.phone}
-                          onChange={e => setEditedData({...editedData, phone: e.target.value})}
-                          placeholder="الهاتف"
-                        />
-                        <input
-                          className="border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
-                          value={editedData.email || ''}
-                          onChange={e => setEditedData({...editedData, email: e.target.value})}
-                          placeholder="البريد الإلكتروني"
-                        />
-                        <input
-                          className="border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
-                          value={editedData.governorate || ''}
-                          onChange={e => setEditedData({...editedData, governorate: e.target.value})}
-                          placeholder="المحافظة"
-                        />
-                        <input
-                          className="border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
-                          value={editedData.city || ''}
-                          onChange={e => setEditedData({...editedData, city: e.target.value})}
-                          placeholder="المدينة"
-                        />
-                        <input
-                          className="border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
-                          value={editedData.address || ''}
-                          onChange={e => setEditedData({...editedData, address: e.target.value})}
-                          placeholder="العنوان"
-                        />
-                        <input
-                          className="col-span-2 border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
-                          value={(editedData.tags || []).join(', ')}
-                          onChange={e => setEditedData({...editedData, tags: e.target.value.split(',').map(t => t.trim())})}
-                          placeholder="الوسوم (مفصولة بفواصل)"
-                        />
-                        <textarea
-                          className="col-span-2 border border-slate-200 dark:border-slate-700 p-2 rounded-lg text-sm bg-white dark:bg-slate-900"
-                          value={editedData.notes || ''}
-                          onChange={e => setEditedData({...editedData, notes: e.target.value})}
-                          placeholder="ملاحظات"
-                          rows="2"
-                        />
-                      </div>
-                      <div className="flex gap-2 mt-3">
-                        <button
-                          onClick={handleUpdateCustomer}
-                          className="flex-1 bg-teal-600 text-white py-2 rounded-lg font-bold text-sm hover:bg-teal-700"
-                        >
-                          حفظ التعديلات
-                        </button>
-                        <button
-                          onClick={() => {
-                            setEditingCustomer(false);
-                            setEditedData(customer);
-                          }}
-                          className="flex-1 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 py-2 rounded-lg font-bold text-sm hover:bg-slate-200 dark:hover:bg-slate-600"
-                        >
-                          إلغاء
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl">
-                        <h3 className="font-bold mb-3 flex items-center gap-2"><MapPin size={16}/> العنوان</h3>
-                        <p className="text-sm">{customer.governorate || 'غير محدد'} {customer.city && `- ${customer.city}`}</p>
-                        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{customer.address || 'لا يوجد عنوان مفصل'}</p>
-                      </div>
-                      
-                      {(customer.assignedTechnician || customer.assignedMaintenanceCenter || customer.assignedCallCenter) && (
-                        <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl">
-                          <h3 className="font-bold mb-3 flex items-center gap-2"><Users size={16}/> المسؤولون</h3>
-                          <div className="space-y-2">
-                            {customer.assignedTechnician && (
-                              <div className="flex items-center gap-2">
-                                <HardHat size={14} className="text-amber-600 dark:text-amber-400"/>
-                                <span className="text-sm">الفني: {technicians.find(t => t.id === customer.assignedTechnician)?.name || customer.assignedTechnician}</span>
-                              </div>
-                            )}
-                            {customer.assignedMaintenanceCenter && (
-                              <div className="flex items-center gap-2">
-                                <Wrench size={14} className="text-orange-600 dark:text-orange-400"/>
-                                <span className="text-sm">مركز الصيانة: {maintenanceCenters.find(m => m.id === customer.assignedMaintenanceCenter)?.name || customer.assignedMaintenanceCenter}</span>
-                              </div>
-                            )}
-                            {customer.assignedCallCenter && (
-                              <div className="flex items-center gap-2">
-                                <Headphones size={14} className="text-cyan-600 dark:text-cyan-400"/>
-                                <span className="text-sm">الكول سنتر: {callCenters.find(c => c.id === customer.assignedCallCenter)?.name || customer.assignedCallCenter}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                      
-                      {customer.notes && (
-                        <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl">
-                          <h3 className="font-bold mb-2">ملاحظات</h3>
-                          <p className="text-sm text-slate-600 dark:text-slate-400">{customer.notes}</p>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-
-              {activeTab === 'new_invoice' && (
-                 <div className="space-y-6">
-                    <form onSubmit={handleSearchItem} className="flex gap-3 bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
-                       <input 
-                         className="flex-1 border-none bg-transparent p-2 outline-none text-lg font-mono text-center tracking-widest text-slate-700 dark:text-slate-300" 
-                         placeholder="مرر باركود المنتج..." 
-                         value={search} 
-                         onChange={e=>setSearch(e.target.value)} 
-                         autoFocus 
-                       />
-                       <button 
-                         type="submit" 
-                         className="bg-teal-600 text-white px-6 rounded-lg font-bold text-sm shadow-sm hover:bg-teal-700 transition-colors flex items-center gap-2"
-                       >
-                         <Search size={18}/> بحث
-                       </button>
-                    </form>
-
-                    {cart.length > 0 && (
-                       <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm">
-                          <table className="w-full text-right text-xs">
-                             <thead className="bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-b font-bold">
-                               <tr>
-                                 <th className="p-3">الصنف</th>
-                                 <th className="p-3 text-center">الكمية</th>
-                                 <th className="p-3 text-center">السعر</th>
-                                 <th className="p-3 text-center">الإجمالي</th>
-                                 <th className="p-3 text-center">إزالة</th>
-                               </tr>
-                             </thead>
-                             <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                {cart.map((item, idx) => (
-                                   <tr key={idx} className="bg-white dark:bg-slate-800">
-                                      <td className="p-3 font-bold text-slate-800 dark:text-white">
-                                        {item.name} <br/>
-                                        <span className="text-[10px] text-slate-400 font-mono mt-0.5 inline-block">{item.serialNumber}</span>
-                                      </td>
-                                      <td className="p-3 text-center font-bold text-slate-600 dark:text-slate-400">1</td>
-                                      <td className="p-3 text-center font-black text-teal-600 dark:text-teal-400">{item.price * item.quantity} ج</td>
-                                      <td className="p-3 text-center font-black text-emerald-600 dark:text-emerald-400">{item.price * item.quantity} ج</td>
-                                      <td className="p-3 text-center">
-                                        <button 
-                                          onClick={() => setCart(cart.filter(i => i !== item))} 
-                                          className="text-rose-500 p-1.5 bg-rose-50 dark:bg-rose-900/30 rounded hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
-                                        >
-                                          <Trash2 size={16}/>
-                                        </button>
-                                      </td>
-                                   </tr>
-                                ))}
-                             </tbody>
-                          </table>
-                       </div>
-                    )}
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200 dark:border-slate-700">
-                        <div>
-                           <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">الفني</label>
-                           <select 
-                             className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none font-bold text-sm bg-white dark:bg-slate-900" 
-                             value={invoice.technicianName} 
-                             onChange={e=>setInvoice({...invoice, technicianName: e.target.value})}
-                           >
-                              <option value="">-- بدون فني --</option>
-                              {(systemSettings.technicians || []).map((t, idx) => <option key={idx} value={t}>{t}</option>)}
-                           </select>
-                        </div>
-                        <div>
-                           <label className="block text-[10px] font-bold text-teal-900 dark:text-teal-300 mb-1">الخصم</label>
-                           <div className="flex bg-white dark:bg-slate-900 rounded-xl border border-teal-100 dark:border-teal-800 overflow-hidden">
-                              <input 
-                                type="number" 
-                                className="flex-1 p-2.5 outline-none font-bold text-center text-rose-600 dark:text-rose-400 text-sm bg-transparent" 
-                                value={invoice.discount} 
-                                onChange={e=>setInvoice({...invoice, discount: e.target.value})} 
-                                min="0" 
-                                max={invoice.discountType === 'percent' ? 100 : undefined}
-                              />
-                              <select 
-                                className="bg-slate-50 dark:bg-slate-800 px-3 font-bold text-xs border-r border-slate-100 dark:border-slate-700 outline-none" 
-                                value={invoice.discountType} 
-                                onChange={e=>setInvoice({...invoice, discountType: e.target.value})}
-                              >
-                                 <option value="value">ج.م</option>
-                                 <option value="percent">%</option>
-                              </select>
-                           </div>
-                        </div>
-                        <div>
-                           <label className="block text-[10px] font-bold text-teal-900 dark:text-teal-300 mb-1">الرسوم</label>
-                           <select 
-                             className="w-full p-2.5 border border-teal-100 dark:border-teal-800 rounded-xl bg-white dark:bg-slate-900 font-bold text-xs outline-none focus:border-teal-500" 
-                             value={invoice.installationFeeId} 
-                             onChange={e=>setInvoice({...invoice, installationFeeId: e.target.value})}
-                           >
-                              <option value="">بدون رسوم</option>
-                              {(systemSettings.installationFees || []).map(f => <option key={f.id} value={f.id}>{f.label} (+{f.value} ج)</option>)}
-                           </select>
-                        </div>
-                        <div>
-                           <label className="block text-[10px] font-bold text-teal-900 dark:text-teal-300 mb-1">طريقة الدفع</label>
-                           <select 
-                             className="w-full p-2.5 border border-teal-100 dark:border-teal-800 rounded-xl bg-white dark:bg-slate-900 font-bold text-xs outline-none focus:border-teal-500" 
-                             value={invoice.paymentMethod}
-                             onChange={e => setInvoice({...invoice, paymentMethod: e.target.value})}
-                           >
-                              <option value="cash">نقداً</option>
-                              <option value="card">بطاقة</option>
-                              <option value="transfer">تحويل بنكي</option>
-                           </select>
-                        </div>
-                        <div className="md:col-span-4">
-                           <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">ملاحظات</label>
-                           <input
-                             className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none text-sm bg-white dark:bg-slate-900"
-                             value={invoice.notes}
-                             onChange={e => setInvoice({...invoice, notes: e.target.value})}
-                             placeholder="أي ملاحظات إضافية..."
-                           />
-                        </div>
-                    </div>
-
-                    <div className="bg-emerald-900 text-white p-6 rounded-2xl shadow-lg flex flex-col md:flex-row justify-between items-center border-t-4 border-emerald-500 gap-4">
-                       <div className="text-right text-xs font-bold text-emerald-100/70 flex flex-wrap gap-4 w-full md:w-auto">
-                          <p>المجموع: <span className="text-white text-sm">{calculations.subtotal}</span></p>
-                          {calculations.servicesAmount > 0 && <p>خدمات: <span className="text-white text-sm">{calculations.servicesAmount}</span></p>}
-                          {calculations.discountAmount > 0 && 
-                            <p className="text-rose-300">الخصم: <span>-{calculations.discountAmount.toFixed(1)}</span></p>
-                          }
-                          <p>الضريبة: <span className="text-white">+{calculations.taxAmount.toFixed(1)}</span></p>
-                          {calculations.installAmount > 0 && 
-                            <p>رسوم: <span className="text-white">+{calculations.installAmount}</span></p>
-                          }
-                       </div>
-                       <div className="text-center md:text-left w-full md:w-auto">
-                          <p className="text-[10px] text-emerald-300 mb-0.5">الصافي للدفع</p>
-                          <span className="text-4xl font-black text-emerald-400 tracking-tighter">
-                            {calculations.finalTotal.toLocaleString()} <span className="text-sm font-normal">ج.م</span>
-                          </span>
-                       </div>
-                    </div>
-
-                    <button 
-                      onClick={handleCheckout} 
-                      className="w-full bg-emerald-500 text-white py-4 rounded-xl font-bold text-lg shadow-md hover:bg-emerald-600 transition-colors flex justify-center items-center gap-2"
-                      disabled={cart.length === 0}
-                    >
-                       <Printer size={24}/> إتمام العملية
-                    </button>
-                 </div>
-              )}
-
-              {activeTab === 'history' && (
-                 <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm">
-                    <table className="w-full text-right text-xs">
-                       <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 border-b">
-                          <tr>
-                            <th className="p-4">رقم الفاتورة</th>
-                            <th className="p-4">المنتجات</th>
-                            <th className="p-4 text-center">الفني</th>
-                            <th className="p-4 text-center">الصافي</th>
-                            <th className="p-4">طريقة الدفع</th>
-                            <th className="p-4">التاريخ</th>
-                            <th className="p-4">ملاحظات</th>
-                          </tr>
-                       </thead>
-                       <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
-                          {history.length === 0 ? 
-                            <tr><td colSpan="7" className="p-10 text-center text-slate-400">لا توجد فواتير سابقة</td></tr> :
-                             history.map(t => (
-                                <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
-                                   <td className="p-4 font-mono font-black text-teal-600 dark:text-teal-400">{t.invoiceNumber || t.id.slice(0,6)}</td>
-                                   <td className="p-4 font-bold text-slate-800 dark:text-white leading-relaxed max-w-xs">
-                                     {t.itemName}
-                                     {t.serialNumber && <p className="text-[9px] font-mono text-slate-400 dark:text-slate-500 mt-1">{t.serialNumber}</p>}
-                                   </td>
-                                   <td className="p-4 text-center font-bold text-slate-600 dark:text-slate-400">{t.technicianName || '-'}</td>
-                                   <td className="p-4 text-center font-black text-emerald-600 dark:text-emerald-400">{txAmount(t).toLocaleString()} ج</td>
-                                   <td className="p-4 text-center text-slate-600 dark:text-slate-400">
-                                     {t.paymentMethod === 'cash' ? 'نقداً' : 
-                                      t.paymentMethod === 'card' ? 'بطاقة' : 
-                                      t.paymentMethod === 'transfer' ? 'تحويل' : '-'}
-                                   </td>
-                                   <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{formatDate(t.timestamp)}</td>
-                                   <td className="p-4 text-slate-400 text-[9px] max-w-[100px] truncate">{t.notes || '-'}</td>
-                                </tr>
-                             ))
-                          }
-                       </tbody>
-                    </table>
-                 </div>
-              )}
-
-              {activeTab === 'tickets' && (
-                 <div className="space-y-4">
-                    {tickets.length === 0 ? (
-                      <div className="text-center p-8 text-slate-400">
-                        <MessageSquare size={48} className="mx-auto mb-3 opacity-20"/>
-                        <p>لا توجد تذاكر صيانة لهذا العميل</p>
-                      </div>
-                    ) : (
-                      tickets.map(ticket => (
-                        <TicketCard
-                          key={ticket.id}
-                          ticket={ticket}
-                          systemSettings={systemSettings}
-                          onStatusChange={handleTicketStatusChange}
-                          onView={(t) => setViewingCustomerTicket(t)}
-                          onEdit={(t) => openEditCustomerTicket(t)}
-                        />
-                      ))
-                    )}
-                 </div>
-              )}
-
-              {activeTab === 'analytics' && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
-                      <h3 className="font-bold mb-3">تحليل المشتريات</h3>
-                      <AdvancedCharts 
-                        data={history.map(h => ({
-                          name: formatDate(h.timestamp).split(' ')[0],
-                          value: txAmount(h)
-                        })).slice(0, 10)}
-                        type="line"
-                        height={200}
-                      />
-                    </div>
-                    <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
-                      <h3 className="font-bold mb-3">توزيع المشتريات</h3>
-                      <AdvancedCharts 
-                        data={[
-                          { name: 'نقداً', value: history.filter(h => h.paymentMethod === 'cash').length },
-                          { name: 'بطاقة', value: history.filter(h => h.paymentMethod === 'card').length },
-                          { name: 'تحويل', value: history.filter(h => h.paymentMethod === 'transfer').length }
-                        ]}
-                        type="pie"
-                        height={200}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-          </div>
+          {/* تبويب بيانات العميل */}
+      <CustomerInfoTab ctx={{ activeTab, calculations, callCenters, cart, customer, editedData, editingCustomer, handleCheckout, handleSearchItem, handleTicketStatusChange, handleUpdateCustomer, history, invoice, maintenanceCenters, openEditCustomerTicket, search, setCart, setEditedData, setEditingCustomer, setInvoice, setSearch, setViewingCustomerTicket, stats, systemSettings, technicians, tickets }} />
 
       {/* 🆕 مودال عرض تفاصيل التذكرة من صفحة العميل */}
       {viewingCustomerTicket && (
@@ -1004,10 +609,10 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
                   <label className="block text-xs font-bold mb-1">حالة الضمان</label>
                   <select className="w-full border p-2.5 rounded-xl text-sm bg-white dark:bg-slate-900" value={editCustomerTicketData.warrantyStatus} onChange={e => setEditCustomerTicketData({...editCustomerTicketData, warrantyStatus: e.target.value})}>
                     <option value="">-- اختر --</option>
-                    <option value="in_warranty">✅ داخل الضمان</option>
-                    <option value="out_of_warranty">❌ خارج الضمان</option>
-                    <option value="unidentified">❔ غير معرف</option>
-                    <option value="repair_invoice">🧾 فاتورة اصلاح</option>
+                    <option value="in_warranty">داخل الضمان</option>
+                    <option value="out_of_warranty">خارج الضمان</option>
+                    <option value="unidentified">غير معرف</option>
+                    <option value="repair_invoice">فاتورة اصلاح</option>
                   </select>
                 </div>
                 <div>
@@ -1020,7 +625,7 @@ export function CustomerProfileView({ customer, onClose, systemSettings, setGlob
               </div>
               <div>
                 <label className="block text-xs font-bold mb-1">ملاحظات</label>
-                <textarea rows="3" className="w-full border p-2.5 rounded-xl text-sm resize-none bg-white dark:bg-slate-900" value={editCustomerTicketData.notes} onChange={e => setEditCustomerTicketData({...editCustomerTicketData, notes: e.target.value})} />
+                <textarea rows={3} className="w-full border p-2.5 rounded-xl text-sm resize-none bg-white dark:bg-slate-900" value={editCustomerTicketData.notes} onChange={e => setEditCustomerTicketData({...editCustomerTicketData, notes: e.target.value})} />
               </div>
               <p className="text-xs text-slate-400">
                 لتعديل بيانات أوسع (الجهاز، قطع الغيار، التكلفة...) استخدم صفحة "تذاكر الصيانة" الرئيسية.

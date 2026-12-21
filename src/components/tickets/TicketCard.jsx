@@ -13,7 +13,7 @@ import { formatDate } from '../../utils/format';
 // 🛠️ تحسين أداء: TicketCard بيتعرض جوه list.map() لكل تذاكر الصفحة الحالية.
 // من غير React.memo، أي تحديث في حالة الشاشة الأب (حتى لو مش متعلق
 // بالتذكرة دي تحديدًا) كان بيعيد رسم كل الكروت من الأول.
-export const TicketCard = React.memo(function TicketCard({ ticket, onStatusChange, onView, onEdit }) {
+export const TicketCard = React.memo(/** @param {Record<string, any>} props */ function TicketCard({ ticket, onStatusChange, onView, onEdit }) {
   const statusInfo = TICKET_STATUSES.find(s => s.value === ticket.status) || { label: ticket.status, color: 'gray' };
 
   // 🛠️ FIX: بناء اسم الكلاس ديناميكيًا زي `bg-${color}-100` مبيشتغلش صح في
@@ -51,13 +51,13 @@ export const TicketCard = React.memo(function TicketCard({ ticket, onStatusChang
           <div className="flex items-center gap-2 mb-1">
             <span className="text-xs font-mono text-teal-600 dark:text-teal-400">#{ticket.ticketNumber}</span>
             <PartsHoldBadge hold={ticket.partsHold} />
-            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${getPriorityColor(ticket.priority)}`}>
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${getPriorityColor(ticket.priority)}`}>
               {ticket.priority === 'high' ? 'عالية' : ticket.priority === 'medium' ? 'متوسطة' : 'منخفضة'}
             </span>
           </div>
           <h4 className="font-bold text-slate-800 dark:text-white">{ticket.customerName}</h4>
         </div>
-        <span className={`px-2 py-1 rounded-full text-[9px] font-bold border ${statusColorClasses}`}>
+        <span className={`px-2 py-1 rounded-full text-[11px] font-bold border ${statusColorClasses}`}>
           {statusInfo.label}
         </span>
       </div>
@@ -81,7 +81,7 @@ export const TicketCard = React.memo(function TicketCard({ ticket, onStatusChang
       </div>
       
       <div className="flex justify-between items-center">
-        <div className="text-[9px] text-slate-400">
+        <div className="text-[11px] text-slate-400">
           <p>تاريخ الإنشاء: {formatDate(ticket.createdAt)}</p>
           {ticket.estimatedCost > 0 && <p>التكلفة: {ticket.estimatedCost} ج</p>}
         </div>

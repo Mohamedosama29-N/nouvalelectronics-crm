@@ -17,6 +17,7 @@ const btn = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold 
 const isW = (t) => t.warrantyStatus === 'in_warranty' || t.ticketType === 'warranty';
 
 // 🧠 جوه التذكرة: حلول من قاعدة المعرفة (6) + تحليل صور التلف (8) + مؤشرات الضمان (11) + مزاج العميل (9)
+/** @param {Record<string, any>} props */
 export function TicketInsights({ ticket, systemSettings, appUser, onTicketPatched }) {
   const [open, setOpen] = useState(false);
   const [kb, setKb] = useState(null);
@@ -79,7 +80,7 @@ export function TicketInsights({ ticket, systemSettings, appUser, onTicketPatche
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="w-full flex items-center justify-between gap-2 px-4 py-3 text-right rounded-2xl">
         <span className="flex items-center gap-2 text-sm font-black text-indigo-700 dark:text-indigo-300"><Brain size={16} /> رؤى ذكية: حلول سابقة · صور التلف · الضمان · مزاج العميل</span>
         <span className="flex items-center gap-2">
-          {(ticket.aiDamage || []).some((d) => d.physicalDamage) && <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">تلف خارجي</span>}
+          {(ticket.aiDamage || []).some((d) => d.physicalDamage) && <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">تلف خارجي</span>}
           <ChevronDown size={16} className={`text-indigo-400 transition-transform ${open ? 'rotate-180' : ''}`} />
         </span>
       </button>
@@ -89,7 +90,7 @@ export function TicketInsights({ ticket, systemSettings, appUser, onTicketPatche
             <p className="text-xs font-black flex items-center gap-1.5"><BookOpen size={14} className="text-indigo-600" /> حلول من قاعدة المعرفة</p>
             {!kb ? <Loader2 size={14} className="animate-spin text-indigo-500" /> : kbHits.length === 0 ? <p className="text-[11px] text-slate-400">مفيش مقال قريب من العطل ده لسه.</p> : kbHits.map(({ doc: a, score }) => (
               <details key={a.id} className="text-xs border-t border-slate-100 dark:border-slate-700 pt-1">
-                <summary className="cursor-pointer font-bold">{a.title} <span className="text-[10px] text-slate-400">({Math.round(score * 100)}%)</span></summary>
+                <summary className="cursor-pointer font-bold">{a.title} <span className="text-[11px] text-slate-400">({Math.round(score * 100)}%)</span></summary>
                 {a.cause && <p className="text-slate-600 dark:text-slate-300 mt-1">السبب: {a.cause}</p>}
                 {(a.steps || []).length > 0 && <ol className="list-decimal pr-5 mt-1 space-y-0.5">{a.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>}
                 {(a.parts || []).length > 0 && <p className="mt-1 text-slate-500">القطع: {a.parts.join('، ')}</p>}
@@ -108,16 +109,16 @@ export function TicketInsights({ ticket, systemSettings, appUser, onTicketPatche
             <p className="text-xs font-black flex items-center gap-1.5"><Camera size={14} className="text-indigo-600" /> تحليل صور العطل/التلف</p>
             {(ticket.aiDamage || []).map((d, i) => (
               <div key={i} className={`text-xs rounded-lg p-2 ${d.physicalDamage ? 'bg-rose-50 dark:bg-rose-900/20' : 'bg-slate-50 dark:bg-slate-900/40'}`}>
-                <b>{d.physicalDamage ? '⚠️ تلف خارجي: ' : ''}{d.summary}</b>
+                <b>{d.physicalDamage ? 'تلف خارجي: ' : ''}{d.summary}</b>
                 {(d.damages || []).length > 0 && <p className="text-slate-500">{d.damages.map((x) => `${x.part}: ${x.issue}${x.severity ? ` (${x.severity})` : ''}`).join(' · ')}</p>}
                 {d.warrantyNote && <p className="text-slate-500">الضمان: {d.warrantyNote}</p>}
-                <p className="text-[10px] text-slate-400">{d.by} · {String(d.at || '').slice(0, 10)} · ثقة {Math.round((d.confidence || 0) * 100)}%</p>
+                <p className="text-[11px] text-slate-400">{d.by} · {String(d.at || '').slice(0, 10)} · ثقة {Math.round((d.confidence || 0) * 100)}%</p>
               </div>
             ))}
             <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={analyze} aria-label="صورة التلف" />
             {aiOn ? <button type="button" disabled={busy === 'photo'} onClick={() => fileRef.current?.click()} className={`${btn} bg-indigo-600 text-white`}>{busy === 'photo' ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />} صوّر الجهاز وحلّل</button>
               : <p className="text-[11px] text-slate-400">محتاج تفعيل الذكاء الاصطناعي من الإعدادات.</p>}
-            <p className="text-[10px] text-slate-400">الصورة نفسها مش بتتحفظ، التحليل بس.</p>
+            <p className="text-[11px] text-slate-400">الصورة نفسها مش بتتحفظ، التحليل بس.</p>
           </div>
 
           {isW(ticket) && (
@@ -126,8 +127,8 @@ export function TicketInsights({ ticket, systemSettings, appUser, onTicketPatche
               {!fraud ? <Loader2 size={14} className="animate-spin text-indigo-500" /> : (
                 <>
                   <span className={`inline-block text-[11px] px-2 py-0.5 rounded-full font-bold ${FRAUD_LEVELS[fraud.level].cls}`}>{FRAUD_LEVELS[fraud.level].label} · {fraud.score}/100</span>
-                  {fraud.signals.length === 0 ? <p className="text-[11px] text-slate-500">مفيش أي مؤشر غريب ✅</p> : <ul className="text-xs list-disc pr-5 space-y-0.5">{fraud.signals.map((s, i) => <li key={i}>{s.label}</li>)}</ul>}
-                  <p className="text-[10px] text-slate-400">مؤشرات للمراجعة بس، مش حكم نهائي.</p>
+                  {fraud.signals.length === 0 ? <p className="text-[11px] text-slate-500">مفيش أي مؤشر غريب </p> : <ul className="text-xs list-disc pr-5 space-y-0.5">{fraud.signals.map((s, i) => <li key={i}>{s.label}</li>)}</ul>}
+                  <p className="text-[11px] text-slate-400">مؤشرات للمراجعة بس، مش حكم نهائي.</p>
                 </>
               )}
             </div>
@@ -139,7 +140,7 @@ export function TicketInsights({ ticket, systemSettings, appUser, onTicketPatche
               <>
                 <span className={`inline-block text-[11px] px-2 py-0.5 rounded-full font-bold ${m.cls}`}>{m.emoji} {m.label}{mood.escalate ? ' · بيهدد بتصعيد' : ''}</span>
                 {mood.reasons.length > 0 && <ul className="text-xs list-disc pr-5 space-y-0.5">{mood.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}
-                {(mood.label === 'angry' || mood.label === 'unhappy') && <p className="text-[11px] text-amber-700">💡 كلّمه بنفسك قبل ما يكلّمك، واديله ميعاد واضح.</p>}
+                {(mood.label === 'angry' || mood.label === 'unhappy') && <p className="text-[11px] text-amber-700">كلّمه بنفسك قبل ما يكلّمك، واديله ميعاد واضح.</p>}
               </>
             )}
           </div>

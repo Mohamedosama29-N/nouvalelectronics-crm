@@ -13,12 +13,13 @@ const inp = 'w-full border border-slate-200 dark:border-slate-700 rounded-lg px-
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
 
 // 🏢 أدوات الشبكة جوه التذكرة: تحويل لمركز، طلب قطع، قطعة تالفة، مطالبة ضمان
+/** @param {Record<string, any>} props */
 export function TicketNetworkTools({ ticket, systemSettings, appUser, warehouses = [], onTicketPatched }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [related, setRelated] = useState({ parts: [], defective: [], claims: [] });
-  const [form, setForm] = useState({});
+  const [related, setRelated] = useState(/** @type {Record<string, any>} */ ({ parts: [], defective: [], claims: [] }));
+  const [form, setForm] = useState(/** @type {Record<string, any>} */ ({}));
   const centers = centersFromSettings(systemSettings);
   const ticketId = ticket?.id;
 
@@ -161,9 +162,9 @@ export function TicketNetworkTools({ ticket, systemSettings, appUser, warehouses
                 )}
                 {(form.picked || []).map((p) => (
                   <div key={p.serialNumber} className="flex items-center gap-2 text-xs bg-teal-50 dark:bg-teal-900/20 rounded-lg px-2 py-1">
-                    <span className="flex-1">🔗 {p.name} <span className="font-mono text-slate-400">{p.serialNumber}</span></span>
+                    <span className="flex-1">{p.name} <span className="font-mono text-slate-400">{p.serialNumber}</span></span>
                     <input type="number" min="1" aria-label={`كمية ${p.name}`} value={p.qty} onChange={(e) => setForm((f) => ({ ...f, picked: f.picked.map((x) => (x.serialNumber === p.serialNumber ? { ...x, qty: Math.max(1, Number(e.target.value) || 1) } : x)) }))} className="w-16 border border-slate-200 dark:border-slate-700 rounded px-1 py-0.5 bg-white dark:bg-slate-900" />
-                    <button type="button" aria-label="شيل" onClick={() => setForm((f) => ({ ...f, picked: f.picked.filter((x) => x.serialNumber !== p.serialNumber) }))} className="text-rose-500">✕</button>
+                    <button type="button" aria-label="شيل" onClick={() => setForm((f) => ({ ...f, picked: f.picked.filter((x) => x.serialNumber !== p.serialNumber) }))} className="text-rose-500"></button>
                   </div>
                 ))}
               </div>
@@ -186,7 +187,7 @@ export function TicketNetworkTools({ ticket, systemSettings, appUser, warehouses
           )}
           {mode === 'claim' && (
             <div className="space-y-2 anim-fade text-xs">
-              {(() => { const c = claimFromTicket(ticket, centers); return <p className="text-slate-600 dark:text-slate-300">الموديل: <b>{c.model}</b> · العطل: <b>{c.fault || '—'}</b> · قطع: <b>{c.parts.length}</b> ({c.partsCost.toLocaleString()} ج) · مصنعية: <b>{c.laborCost.toLocaleString()} ج</b></p>; })()}
+              {(() => { const c = claimFromTicket(ticket, centers); return <p className="text-slate-600 dark:text-slate-300">الموديل: <b>{c.model}</b> · العطل: <b>{c.fault || '—'}</b> · قطع: <b>{c.parts.length}</b> ({c.partsCost.toLocaleString('en-US')} ج) · مصنعية: <b>{c.laborCost.toLocaleString('en-US')} ج</b></p>; })()}
               <input aria-label="ملاحظة المطالبة" value={form.claimNote || ''} onChange={(e) => setForm({ ...form, claimNote: e.target.value })} placeholder="ملاحظة للمصنع (اختياري)" className={inp} />
               <button type="button" onClick={createClaim} disabled={busy} className={`${btn} bg-teal-600 text-white`}>{busy ? <Loader2 size={14} className="animate-spin" /> : <FileBadge size={14} />} اعمل مسودة مطالبة</button>
             </div>
@@ -194,9 +195,9 @@ export function TicketNetworkTools({ ticket, systemSettings, appUser, warehouses
 
           {(related.parts.length > 0 || related.defective.length > 0 || related.claims.length > 0) && (
             <div className="text-xs space-y-1 border-t border-slate-200 dark:border-slate-700 pt-2">
-              {related.parts.map((p) => <p key={p.id}>📦 طلب قطع: {p.items.map((i) => `${i.serialNumber ? '🔗 ' : ''}${i.name}×${i.qty}`).join('، ')} — <b>{PART_REQUEST_FLOW[p.status]?.label || p.status}</b>{p.status === 'received' && p.addedToTicket ? ' · اتضافت على التذكرة' : ''}</p>)}
-              {related.defective.map((p) => <p key={p.id}>♻️ قطعة تالفة: {p.partName} — <b>{DEFECTIVE_FLOW[p.status]?.label || p.status}</b></p>)}
-              {related.claims.map((c) => <p key={c.id}>🧾 مطالبة ضمان — <b>{CLAIM_FLOW[c.status]?.label || c.status}</b>{c.approvedAmount ? ` · ${Number(c.approvedAmount).toLocaleString()} ج` : ''}</p>)}
+              {related.parts.map((p) => <p key={p.id}>طلب قطع: {p.items.map((i) => `${i.serialNumber ? '' : ''}${i.name}×${i.qty}`).join('، ')} — <b>{PART_REQUEST_FLOW[p.status]?.label || p.status}</b>{p.status === 'received' && p.addedToTicket ? ' · اتضافت على التذكرة' : ''}</p>)}
+              {related.defective.map((p) => <p key={p.id}>قطعة تالفة: {p.partName} — <b>{DEFECTIVE_FLOW[p.status]?.label || p.status}</b></p>)}
+              {related.claims.map((c) => <p key={c.id}>مطالبة ضمان — <b>{CLAIM_FLOW[c.status]?.label || c.status}</b>{c.approvedAmount ? ` · ${Number(c.approvedAmount).toLocaleString('en-US')} ج` : ''}</p>)}
             </div>
           )}
         </div>

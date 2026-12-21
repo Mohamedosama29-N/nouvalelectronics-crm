@@ -40,7 +40,7 @@ describe('formatDateOnly', () => {
     // نفس التاريخ لازم يطلع بنفس اليوم بغض النظر عن التوقيت المحلي
     // لأن الدالة بتبني التاريخ من أجزاء السنة/الشهر/اليوم مباشرة
     const d = new Date(2026, 0, 15); // 15 يناير 2026 محليًا
-    const expected = d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' });
+    const expected = d.toLocaleDateString('ar-EG-u-nu-latn', { year: 'numeric', month: 'short', day: 'numeric' });
     expect(formatDateOnly('2026-01-15')).toBe(expected);
   });
 });

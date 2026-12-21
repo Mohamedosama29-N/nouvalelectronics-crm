@@ -10,6 +10,7 @@ import { askJSON, friendlyAIError, isAIFeatureOn } from '../../ai/aiClient';
 import { redactText } from '../../ai/redact';
 import { showError } from '../../utils/alerts';
 
+/** @param {Record<string, any>} props */
 const Chip = ({ children, onClick, active, title }) => (
   <button type="button" onClick={onClick} title={title}
     className={`text-right text-xs px-3 py-2 rounded-xl border transition-colors ${active ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-teal-400 text-slate-700 dark:text-slate-200'}`}>
@@ -17,6 +18,7 @@ const Chip = ({ children, onClick, active, title }) => (
   </button>
 );
 
+/** @param {Record<string, any>} props */
 const Section = ({ icon, title, children }) => (
   <div className="bg-white/80 dark:bg-slate-900/60 rounded-xl border border-slate-100 dark:border-slate-700 p-3">
     <p className="text-[11px] font-black text-slate-500 dark:text-slate-400 mb-2 flex items-center gap-1.5">{icon} {title}</p>
@@ -33,6 +35,7 @@ const loadTemplates = async () => {
 };
 
 // 🧠 مساعد التذكرة الجديدة: كود العطل، المدة المتوقعة، القطع والتكلفة، أنسب فني
+/** @param {Record<string, any>} props */
 export function TicketSmartPanel({ draft, mainFaults = [], subFaults = [], selectedMainFaultId, selectedSubFaultId, onPickMainFault, onPickSubFault, technicians = [], onApply, systemSettings }) {
   const [pool, setPool] = useState(null);
   const [open, setOpen] = useState([]);
@@ -95,7 +98,7 @@ export function TicketSmartPanel({ draft, mainFaults = [], subFaults = [], selec
       {template && (
         <div className="anim-pop rounded-xl border border-violet-200 dark:border-violet-900/60 bg-white/90 dark:bg-slate-900/70 p-3 text-xs">
           <p className="font-black text-violet-700 dark:text-violet-300 flex items-center gap-1.5 mb-1"><BookOpen size={13} /> قالب العطل: {template.faultCode} {template.faultDescription ? `— ${template.faultDescription}` : ''}</p>
-          <p className="text-slate-600 dark:text-slate-300">{template.cost ? `التكلفة ${Number(template.cost).toLocaleString()} ج · ` : ''}{template.duration ? `المدة ${template.duration} · ` : ''}{(template.parts || []).length ? `القطع: ${template.parts.join('، ')}` : ''}</p>
+          <p className="text-slate-600 dark:text-slate-300">{template.cost ? `التكلفة ${Number(template.cost).toLocaleString('en-US')} ج · ` : ''}{template.duration ? `المدة ${template.duration} · ` : ''}{(template.parts || []).length ? `القطع: ${template.parts.join('، ')}` : ''}</p>
           {template.notes && <p className="text-slate-500 mt-1">{template.notes}</p>}
           <button type="button" onClick={() => onApply?.({
             ...(template.cost ? { estimatedCost: Number(template.cost) } : {}),
@@ -120,7 +123,7 @@ export function TicketSmartPanel({ draft, mainFaults = [], subFaults = [], selec
             </div>
             {subSug.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <span className="text-[10px] text-slate-400 w-full">الكود الفرعي:</span>
+                <span className="text-[11px] text-slate-400 w-full">الكود الفرعي:</span>
                 {subSug.map((f) => (
                   <Chip key={f.id} active={selectedSubFaultId === f.id} onClick={() => onPickSubFault?.(f.id)} title={f.reason}>
                     <b>{f.code}</b> {f.description} <span className="opacity-70">({Math.round(f.confidence * 100)}%)</span>
@@ -136,7 +139,7 @@ export function TicketSmartPanel({ draft, mainFaults = [], subFaults = [], selec
                 {aiPick && !aiPick.none && (
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <Chip active={selectedMainFaultId === aiPick.id} onClick={() => onPickMainFault?.(aiPick.id)}><b>{aiPick.code}</b> {aiPick.description}</Chip>
-                    {aiPick.reason && <span className="text-[10px] text-slate-500">{aiPick.reason}</span>}
+                    {aiPick.reason && <span className="text-[11px] text-slate-500">{aiPick.reason}</span>}
                   </div>
                 )}
                 {aiPick?.none && <p className="text-[11px] text-slate-500 mt-1">الذكاء الاصطناعي ملقاش كود مناسب.</p>}
@@ -165,12 +168,12 @@ export function TicketSmartPanel({ draft, mainFaults = [], subFaults = [], selec
                 ) : <p className="text-xs text-slate-400">التذاكر المشابهة اتصلحت من غير قطع غيار مسجلة.</p>}
                 {parts.cost && (
                   <>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-2">التكلفة المعتادة: <b>{Math.round(parts.cost.low).toLocaleString()} – {Math.round(parts.cost.high).toLocaleString()} ج</b> (الأغلب {Math.round(parts.cost.median).toLocaleString()} ج)</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-2">التكلفة المعتادة: <b>{Math.round(parts.cost.low).toLocaleString('en-US')} – {Math.round(parts.cost.high).toLocaleString('en-US')} ج</b> (الأغلب {Math.round(parts.cost.median).toLocaleString('en-US')} ج)</p>
                     <button type="button" onClick={() => onApply?.({ estimatedCost: Math.round(parts.cost.median) })}
                       className="mt-1 flex items-center gap-1 text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:underline"><Check size={12} /> حطها كتكلفة تقديرية</button>
                   </>
                 )}
-                <p className="text-[10px] text-slate-400 mt-1">من {parts.basedOn} تذكرة مشابهة</p>
+                <p className="text-[11px] text-slate-400 mt-1">من {parts.basedOn} تذكرة مشابهة</p>
               </>
             ) : <p className="text-xs text-slate-400">مفيش تذاكر مشابهة كفاية.</p>}
           </Section>
@@ -181,8 +184,8 @@ export function TicketSmartPanel({ draft, mainFaults = [], subFaults = [], selec
                 {centerSug.map((c, i) => (
                   <button key={c.name} type="button" onClick={() => onApply?.({ assignedMaintenanceCenter: c.name })}
                     className={`w-full text-right rounded-xl border px-3 py-2 text-xs transition-colors ${draft.assignedMaintenanceCenter === c.name ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-teal-400'}`}>
-                    <b>{i === 0 ? '⭐ ' : ''}{c.name}</b>
-                    <span className={`block text-[10px] ${draft.assignedMaintenanceCenter === c.name ? 'text-white/80' : 'text-slate-500'}`}>{c.reasons.join(' · ')}</span>
+                    <b>{i === 0 ? '' : ''}{c.name}</b>
+                    <span className={`block text-[11px] ${draft.assignedMaintenanceCenter === c.name ? 'text-white/80' : 'text-slate-500'}`}>{c.reasons.join(' · ')}</span>
                   </button>
                 ))}
               </div>
@@ -195,8 +198,8 @@ export function TicketSmartPanel({ draft, mainFaults = [], subFaults = [], selec
                 {techs.map((t, i) => (
                   <button key={t.name} type="button" onClick={() => onApply?.({ assignedTechnician: t.name })}
                     className={`w-full text-right rounded-xl border px-3 py-2 text-xs transition-colors ${draft.assignedTechnician === t.name ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-teal-400'}`}>
-                    <b>{i === 0 ? '⭐ ' : ''}{t.name}</b>
-                    <span className={`block text-[10px] ${draft.assignedTechnician === t.name ? 'text-white/80' : 'text-slate-500'}`}>{t.reasons.join(' · ')}</span>
+                    <b>{i === 0 ? '' : ''}{t.name}</b>
+                    <span className={`block text-[11px] ${draft.assignedTechnician === t.name ? 'text-white/80' : 'text-slate-500'}`}>{t.reasons.join(' · ')}</span>
                   </button>
                 ))}
               </div>

@@ -3,6 +3,7 @@ import { CloudOff, RefreshCw } from 'lucide-react';
 import { onPending, pendingCount } from '../../utils/offlineWrites';
 
 // 📱 عدد التعديلات اللي متسجلة على الجهاز ومستنية النت
+/** @param {Record<string, any>} props */
 export function OfflineBadge({ className = '' }) {
   const [n, setN] = useState(() => pendingCount());
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));

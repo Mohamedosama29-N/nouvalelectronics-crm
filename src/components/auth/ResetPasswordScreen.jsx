@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Lock, XCircle } from 'lucide-react';
 import { resetPasswordWithToken, validateResetToken } from '../../utils/passwordReset';
 
+/** @param {Record<string, any>} props */
 export function ResetPasswordScreen({ token, onDone }) {
   const [checking, setChecking] = useState(true);
   const [valid, setValid] = useState(false);

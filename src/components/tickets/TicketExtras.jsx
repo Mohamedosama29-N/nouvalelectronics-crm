@@ -1,10 +1,11 @@
 // 📸 صور الجهاز + ✍️ توقيع العميل + 💬 رسايل واتساب جاهزة — جوه شاشة التذكرة
 // الصور والتوقيعات بتتحفظ في collection اسمها ticketMedia (صورة مضغوطة ~100 كيلو)
 import React, { useEffect, useRef, useState } from 'react';
-import { addDoc, collection, deleteDoc, doc, getDocs, query, serverTimestamp, where } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, setDoc, query, serverTimestamp, where } from 'firebase/firestore';
 import { Camera, Loader2, MessageCircle, PenLine, Trash2, X } from 'lucide-react';
 import { db } from '../../firebase/config';
-import { showConfirm, showError, showSuccess } from '../../utils/alerts';
+import { showError, showSuccess } from '../../utils/alerts';
+import { showUndo } from '../../utils/undo';
 
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
 const STAGES = { intake: 'عند الاستلام', delivery: 'عند التسليم', repair: 'أثناء الصيانة' };
@@ -20,6 +21,7 @@ async function compress(file, max = 1280, quality = 0.62) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+/** @param {Record<string, any>} props */
 function SignaturePad({ onSave, onClose }) {
   const ref = useRef(null); const drawing = useRef(false); const [empty, setEmpty] = useState(true);
   useEffect(() => {
@@ -52,6 +54,7 @@ const waLink = (phone, text) => {
   return `https://wa.me/${p}?text=${encodeURIComponent(text)}`;
 };
 
+/** @param {Record<string, any>} props */
 export function TicketExtras({ ticket, appUser, systemSettings }) {
   const [media, setMedia] = useState(null);
   const [stage, setStage] = useState('intake');
@@ -72,13 +75,21 @@ export function TicketExtras({ ticket, appUser, systemSettings }) {
     setBusy(false);
   };
   const saveSign = async (dataUrl) => { setSign(false); setBusy(true); try { await save('signature', dataUrl); showSuccess('التوقيع اتحفظ'); load(); } catch (e) { showError(e.message); } setBusy(false); };
-  const remove = async (m) => { if (!(await showConfirm('حذف', 'تمسح الصورة دي؟'))) return; try { await deleteDoc(doc(db, 'ticketMedia', m.id)); load(); } catch (e) { showError(e.message); } };
+  // ↩️ بتتمسح على طول ومعاها «تراجع»
+  const remove = async (m) => {
+    try {
+      const ref = doc(db, 'ticketMedia', m.id);
+      const data = (await getDoc(ref)).data();
+      await deleteDoc(ref); load();
+      showUndo('الصورة اتمسحت', async () => { if (data) { await setDoc(ref, data); load(); } });
+    } catch (e) { showError(e.message); }
+  };
 
   const company = systemSettings?.companyName || '';
   const dev = [ticket.device, ticket.deviceModel].filter(Boolean).join(' ');
   const templates = [
     ['استلمنا الجهاز', `أهلاً ${ticket.customerName || ''}، استلمنا جهازك (${dev}) برقم تذكرة ${ticket.ticketNumber || ''}. هنبلغك أول ما يخلص. ${company}`],
-    ['الجهاز جاهز', `أهلاً ${ticket.customerName || ''}، جهازك (${dev}) تذكرة ${ticket.ticketNumber || ''} جاهز للاستلام${ticket.totalCost ? ` — المطلوب ${(Number(ticket.totalCost) - (Number(ticket.totalPaid) || 0)).toLocaleString()} ج` : ''}. ${company}`],
+    ['الجهاز جاهز', `أهلاً ${ticket.customerName || ''}، جهازك (${dev}) تذكرة ${ticket.ticketNumber || ''} جاهز للاستلام${ticket.totalCost ? ` — المطلوب ${(Number(ticket.totalCost) - (Number(ticket.totalPaid) || 0)).toLocaleString('en-US')} ج` : ''}. ${company}`],
     ['تأخير', `أهلاً ${ticket.customerName || ''}، بنعتذر عن التأخير في جهازك (${dev}) تذكرة ${ticket.ticketNumber || ''}. بنستنى قطعة غيار وهنبلغك أول ما يخلص. ${company}`],
   ];
 
@@ -98,7 +109,7 @@ export function TicketExtras({ ticket, appUser, systemSettings }) {
           {media.map((m) => (
             <div key={m.id} className="relative group">
               <button type="button" onClick={() => setView(m)} className="block"><img src={m.dataUrl} alt={m.kind === 'signature' ? 'توقيع' : 'صورة'} className={`h-20 w-20 object-cover rounded-lg border ${m.kind === 'signature' ? 'bg-white object-contain' : ''}`} /></button>
-              <span className="absolute bottom-0 inset-x-0 text-[9px] text-center bg-black/50 text-white rounded-b-lg">{m.kind === 'signature' ? 'توقيع' : ''} {STAGES[m.stage] || ''}</span>
+              <span className="absolute bottom-0 inset-x-0 text-[11px] text-center bg-black/50 text-white rounded-b-lg">{m.kind === 'signature' ? 'توقيع' : ''} {STAGES[m.stage] || ''}</span>
               <button type="button" onClick={() => remove(m)} aria-label="حذف" className="absolute -top-1 -left-1 hidden group-hover:block bg-rose-600 text-white rounded-full p-0.5"><Trash2 size={10} /></button>
             </div>
           ))}

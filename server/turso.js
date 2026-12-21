@@ -22,7 +22,7 @@ const dec = (c) => {
 };
 
 export class TursoError extends Error {
-  constructor(message, code) { super(message); this.name = 'TursoError'; this.code = code || 'internal'; }
+  constructor(message, code) { super(message); this.name = 'TursoError'; this.code = code || 'internal'; /** @type {number | undefined} رقم الخطوة اللي فشلت في الـ batch */ this.step = undefined; }
 }
 export const isBusy = (e) => /SQLITE_BUSY|database is locked|busy/i.test(String(e?.message || e));
 

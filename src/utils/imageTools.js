@@ -28,7 +28,7 @@ export async function detectBarcodes(file) {
   if (typeof window === 'undefined' || !('BarcodeDetector' in window)) return [];
   try {
     const bmp = await createImageBitmap(file);
-    const det = new window.BarcodeDetector();
+    const det = new (/** @type {any} */ (window)).BarcodeDetector();
     const codes = await det.detect(bmp);
     return [...new Set(codes.map((c) => String(c.rawValue || '').trim()).filter((v) => v.length >= 4))];
   } catch { return []; }

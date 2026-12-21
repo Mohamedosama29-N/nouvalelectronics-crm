@@ -9,6 +9,7 @@ import { requestNavigation } from '../../utils/appEvents';
 const ICON = { error: <AlertOctagon size={14} className="text-rose-600 shrink-0" />, warn: <AlertTriangle size={14} className="text-amber-500 shrink-0" />, info: <Info size={14} className="text-sky-500 shrink-0" /> };
 
 // ✅ مراجعة التذكرة قبل الحفظ (مش بتمنع الحفظ — بتنبّه بس)
+/** @param {Record<string, any>} props */
 export function TicketQualityCheck({ draft }) {
   const [openForPhone, setOpenForPhone] = useState({ phone: '', list: [] });
   const phone = normalizePhone(draft.customerPhone || '');

@@ -37,7 +37,7 @@ const firebaseConfig = {
 // 🛠️ FIX: كان فيه console.log بيطبع تفاصيل إعدادات Firebase في الـ
 // production build، وده مش لازم يظهر في الكونسول لمستخدم عادي.
 if (import.meta.env.DEV) {
-  console.log('🔥 Firebase Config Loaded:', {
+  console.log('Firebase Config Loaded:', {
     projectId: firebaseConfig.projectId,
     hasApiKey: !!firebaseConfig.apiKey,
   });

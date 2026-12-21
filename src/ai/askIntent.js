@@ -238,9 +238,9 @@ export function enforceScope(intent, user) {
   return { ...intent, warehouseId: user?.assignedWarehouseId || 'main', groupBy: 'none', scoped: true };
 }
 
-const fmtMoney = (n) => `${Math.round(Number(n) || 0).toLocaleString()} ج`;
-const fmtNum = (n) => Math.round(Number(n) || 0).toLocaleString();
-const fmtDate = (d) => d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtMoney = (n) => `${Math.round(Number(n) || 0).toLocaleString('en-US')} ج`;
+const fmtNum = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
+const fmtDate = (d) => d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export const isMoneyMetric = (m) => ['sales_total', 'avg_invoice', 'returns_total', 'net_sales', 'expenses_total', 'net_profit'].includes(m);
 
@@ -256,7 +256,7 @@ export function formatAnswer(intent, result, { warehouseName = 'كل الفرو�
   const out = { title: label, scope, range, headline: '', details: [], list: null, change: null };
 
   if (intent.metric === 'top_products') {
-    out.list = (result.top || []).map((p, i) => ({ rank: i + 1, name: p.name, right: `${p.qty.toLocaleString()} قطعة · ${fmtMoney(p.revenue)}` }));
+    out.list = (result.top || []).map((p, i) => ({ rank: i + 1, name: p.name, right: `${p.qty.toLocaleString('en-US')} قطعة · ${fmtMoney(p.revenue)}` }));
     out.headline = out.list.length ? `${out.list[0].name} هو الأعلى` : 'مفيش مبيعات في الفترة دي';
     if (result.truncated) out.details.push('الحساب على أول 3000 فاتورة في الفترة (تقريبي).');
     return out;

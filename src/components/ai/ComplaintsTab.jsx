@@ -20,13 +20,14 @@ const fmtLeft = (h) => (h < 0 ? `متأخرة ${Math.round(-h)} س` : h < 24 ? `
 
 // إشعار المستوى المسؤول بعد التصعيد
 const notifyLevel = (c, level, systemSettings, from) => {
-  const title = `🔺 شكوى متصعّدة (${SEVERITY[c.severity]?.label}): ${c.customerName || c.phone}`;
+  const title = `شكوى متصعّدة (${SEVERITY[c.severity]?.label}): ${c.customerName || c.phone}`;
   const body = `${catLabel(c.category)} — ${String(c.description || '').slice(0, 120)}`;
   if (level >= 3 || !systemSettings?.complaintsSupervisor) return notify({ toRole: 'admin', title, body, view: 'callcenter', from });
   return notify({ toName: systemSettings.complaintsSupervisor, title, body, view: 'callcenter', from });
 };
 
 // 📣 (29) الشكاوى والتصعيد
+/** @param {Record<string, any>} props */
 export function ComplaintsTab({ appUser, systemSettings, prefill }) {
   const [list, setList] = useState(null);
   const [form, setForm] = useState(null);
@@ -135,9 +136,9 @@ export function ComplaintsTab({ appUser, systemSettings, prefill }) {
       )}
 
       <div className={`${card} space-y-3`}>
-        {!list ? <Loader2 className="animate-spin text-teal-600" /> : shown.length === 0 ? <p className="text-xs text-slate-400">مفيش شكاوى هنا 👌</p> : shown.map((c) => {
+        {!list ? <Loader2 className="animate-spin text-teal-600" /> : shown.length === 0 ? <p className="text-xs text-slate-400">مفيش شكاوى هنا </p> : shown.map((c) => {
           const st = complaintState(c, now);
-          const wa = whatsappLink(c.phone, `أهلاً${c.customerName ? ` أستاذ/ة ${String(c.customerName).split(/\s+/)[0]}` : ''}، بخصوص الشكوى اللي حضرتك قدّمتها: إحنا متابعينها وهنرجعلك قبل ${st.due.toLocaleString('ar-EG', { weekday: 'long', hour: '2-digit', minute: '2-digit' })}.${systemSettings?.storeName ? `\n${systemSettings.storeName}` : ''}`);
+          const wa = whatsappLink(c.phone, `أهلاً${c.customerName ? ` أستاذ/ة ${String(c.customerName).split(/\s+/)[0]}` : ''}، بخصوص الشكوى اللي حضرتك قدّمتها: إحنا متابعينها وهنرجعلك قبل ${st.due.toLocaleString('ar-EG-u-nu-latn', { weekday: 'long', hour: '2-digit', minute: '2-digit' })}.${systemSettings?.storeName ? `\n${systemSettings.storeName}` : ''}`);
           return (
             <div key={c.id} className={`border rounded-xl p-3 text-xs space-y-2 ${st.overdue ? 'border-rose-300 bg-rose-50/40 dark:bg-rose-950/20' : 'border-slate-100 dark:border-slate-700'}`}>
               <div className="flex flex-wrap items-center gap-2">
@@ -150,7 +151,7 @@ export function ComplaintsTab({ appUser, systemSettings, prefill }) {
                 <span className={`font-bold ${st.overdue ? 'text-rose-600' : 'text-slate-500'}`}>{st.open ? fmtLeft(st.hoursLeft) : C_STATUS[c.status]}</span>
               </div>
               <p className="text-slate-700 dark:text-slate-200">{c.description}</p>
-              {c.resolution && <p className="text-emerald-700 dark:text-emerald-300">✅ الحل: {c.resolution}</p>}
+              {c.resolution && <p className="text-emerald-700 dark:text-emerald-300">الحل: {c.resolution}</p>}
               {(c.log || []).length > 1 && <details><summary className="cursor-pointer text-slate-500">السجل ({c.log.length})</summary>{c.log.map((l, i) => <p key={i} className="text-slate-500">{String(l.at).slice(0, 16).replace('T', ' ')} · {l.by} · {l.action}{l.note ? `: ${l.note}` : ''}</p>)}</details>}
               {st.open && (
                 <div className="flex flex-wrap gap-2 items-center">

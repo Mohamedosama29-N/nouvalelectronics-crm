@@ -67,8 +67,8 @@ const hasFollowUp = (t) => !!t.followUpDate || ['accessibility', 'maintenanceTim
 export function followUpQueue(tickets = [], { minDays = 2, maxDays = 10, now = new Date(), skipIds = new Set() } = {}) {
   return tickets.map((t) => ({ t, a: analyzeTicket(t) }))
     .filter(({ t, a }) => a && a.completedAt && a.outcome === 'repaired' && !hasFollowUp(t) && !skipIds.has(t.id)
-      && (now - a.completedAt) >= minDays * DAY && (now - a.completedAt) <= maxDays * DAY)
-    .map(({ t, a }) => ({ ticket: t, daysSince: Math.floor((now - a.completedAt) / DAY), completedAt: a.completedAt }))
+      && (+(now) - a.completedAt) >= minDays * DAY && (+(now) - a.completedAt) <= maxDays * DAY)
+    .map(({ t, a }) => ({ ticket: t, daysSince: Math.floor((+(+(now) - a.completedAt)) / DAY), completedAt: a.completedAt }))
     .sort((x, y) => y.daysSince - x.daysSince);
 }
 
@@ -95,7 +95,7 @@ export function periodicDue(tickets = [], { rules = DEFAULT_PERIODIC, now = new 
     const rule = rules.find((r) => dev.includes(normalizeArabic(r.match)));
     if (!rule) return;
     const due = new Date(when); due.setMonth(due.getMonth() + rule.months);
-    const diff = (due - now) / DAY;
+    const diff = (+(+(due) - +(now))) / DAY;
     if (diff <= beforeDays && diff >= -afterDays) out.push({ ticket: t, rule, due, daysToDue: Math.round(diff) });
   });
   return out.sort((a, b) => a.daysToDue - b.daysToDue);
@@ -104,7 +104,7 @@ export function periodicDue(tickets = [], { rules = DEFAULT_PERIODIC, now = new 
 export function periodicMessage(item, company = '') {
   const name = String(item.ticket.customerName || '').trim().split(/\s+/)[0];
   const dev = [item.ticket.device, item.ticket.deviceModel].filter(Boolean).join(' ');
-  return `أهلاً${name ? ` أستاذ/ة ${name}` : ''}، ميعاد ${item.rule.label} لـ ${dev} قرّب (${item.due.toLocaleDateString('ar-EG')}). تحب نحجزلك ميعاد؟${company ? `\n${company}` : ''}`;
+  return `أهلاً${name ? ` أستاذ/ة ${name}` : ''}، ميعاد ${item.rule.label} لـ ${dev} قرّب (${item.due.toLocaleDateString('ar-EG-u-nu-latn')}). تحب نحجزلك ميعاد؟${company ? `\n${company}` : ''}`;
 }
 
 export function followUpMessage(ticket, company = '') {

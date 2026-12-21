@@ -26,9 +26,10 @@ export function serialize(v) {
 export async function readAll(name, onPage) {
   const out = []; let last = null;
   for (;;) {
+    /** @type {any[]} */
     const parts = [collection(db, name), orderBy('__name__'), limit(1000)];
     if (last) parts.splice(2, 0, startAfter(last));
-    const s = await getDocs(query(...parts));
+    const s = await getDocs(query(/** @type {any} */ (parts[0]), ...parts.slice(1)));
     // __id منفصل عشان لو المستند نفسه فيه حقل اسمه id مايبوظش
     s.docs.forEach((d) => out.push({ __id: d.id, ...serialize(d.data()) }));
     onPage?.(out.length);
@@ -38,7 +39,7 @@ export async function readAll(name, onPage) {
   return out;
 }
 
-export async function createFullBackup({ user, onProgress } = {}) {
+export async function createFullBackup({ user = undefined, onProgress = undefined } = {}) {
   const data = {}; const counts = {}; const errors = [];
   for (let i = 0; i < BACKUP_COLLECTIONS.length; i += 1) {
     const name = BACKUP_COLLECTIONS[i];
@@ -62,7 +63,7 @@ export async function createFullBackup({ user, onProgress } = {}) {
 }
 
 // 💾 نسخة احتياطية لـ collections معينة بس (نفس صيغة النسخة الكاملة، فتتسترجع من نفس شاشة الاسترجاع)
-export async function backupCollectionsToFile(names, { user, label = 'partial', onProgress } = {}) {
+export async function backupCollectionsToFile(names, { user = undefined, label = 'partial', onProgress = undefined } = {}) {
   const data = {}; const counts = {};
   for (const name of names) {
     data[name] = await readAll(name, (docs) => onProgress?.({ name, docs }));
@@ -100,7 +101,7 @@ export function backupDue(systemSettings, now = new Date()) {
   const raw = systemSettings?.backupInfo?.lastAt;
   const last = raw?.toDate ? raw.toDate() : raw ? new Date(raw) : null;
   if (!last || Number.isNaN(last.getTime())) return { due: true, days: null, every };
-  const days = Math.floor((now - last) / 86400000);
+  const days = Math.floor((+(+(now) - last)) / 86400000);
   return { due: days >= every, days, every, last };
 }
 
@@ -129,7 +130,7 @@ export function parseBackupFile(text) {
 }
 
 // mode: 'missing' = يضيف اللي مش موجود بس (أأمن) | 'overwrite' = يرجّع كل مستند زي ما كان في النسخة
-export async function restoreBackup(payload, { collections = [], mode = 'missing', onProgress } = {}) {
+export async function restoreBackup(payload, { collections = [], mode = 'missing', onProgress = undefined } = {}) {
   const result = {};
   for (let i = 0; i < collections.length; i += 1) {
     const name = collections[i];

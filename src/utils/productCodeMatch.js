@@ -33,6 +33,7 @@ export const serialVariants = (raw) => {
 // قيم الاستعلام: صيغ السيريال + الصيغة الرقمية لو الكود أرقام بس
 // (السيريال اللي اتخزن كرقم 4403 مكانش بيطابق النص "4403" في قاعدة البيانات)
 export const serialQueryValues = (raw) => {
+  /** @type {(string|number)[]} */
   const v = serialVariants(raw);
   const r = String(raw ?? '').trim();
   if (/^\d{1,15}$/.test(r) && String(Number(r)) === r) v.push(Number(r));

@@ -1,0 +1,26 @@
+{
+  // 🧷 فحص الأنواع على كل الكود (JavaScript + JSDoc) من غير تحويل لـ TypeScript: npm run typecheck
+  // - strict مقفول عمداً: الهدف نمسك الأخطاء الحقيقية (دالة بتتنادى غلط، Promise بتتعامل كـ Array، حقل مش موجود)
+  // - types/ فيها تعريفات للفحص بس (طبقة Turso بدل أنواع Firestore، ومتغيرات CSS)
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "types": ["node", "vite/client"],
+    "paths": {
+      "firebase/firestore": ["./types/firestore-shim.d.ts"],
+      "@firebase/firestore": ["./types/firestore-shim.d.ts"]
+    }
+  },
+  "include": ["types/**/*.d.ts", "src/**/*.js", "src/**/*.jsx", "server/**/*.js", "api/**/*.js"],
+  "exclude": ["**/__tests__/**", "node_modules", "dist"]
+}

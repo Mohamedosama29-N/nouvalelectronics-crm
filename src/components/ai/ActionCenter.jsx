@@ -9,6 +9,7 @@ const LEVEL = {
 };
 
 // ✅ "محتاج تتصرف فيه النهارده" — كل بند بيوديك للشاشة أو للتذكرة على طول
+/** @param {Record<string, any>} props */
 export function ActionCenter({ items = [], loading = false }) {
   const [expanded, setExpanded] = useState(null);
   const total = items.reduce((s, i) => s + i.count, 0);

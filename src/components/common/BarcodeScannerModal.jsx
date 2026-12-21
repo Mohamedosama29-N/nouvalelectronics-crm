@@ -4,6 +4,7 @@ import { X, Camera, Loader2 } from 'lucide-react';
 // قارئ باركود بالكاميرا. بيستخدم BarcodeDetector المدمج في المتصفح (Chrome/Android)
 // ولو مش متاح بيحمّل مكتبة ZXing وقت الحاجة بس (مش بتتحمل مع التطبيق).
 // الكاميرا بتشتغل بس على https أو localhost.
+/** @param {Record<string, any>} props */
 export function BarcodeScannerModal({ onDetected, onClose }) {
   const videoRef = useRef(null);
   const [error, setError] = useState('');
@@ -38,7 +39,7 @@ export function BarcodeScannerModal({ onDetected, onClose }) {
           video.srcObject = stream;
           await video.play();
           setStarting(false);
-          const detector = new window.BarcodeDetector({
+          const detector = new (/** @type {any} */ (window)).BarcodeDetector({
             formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'codabar', 'qr_code']
           });
           const tick = async () => {

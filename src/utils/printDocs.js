@@ -3,8 +3,9 @@ import JsBarcode from 'jsbarcode';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const money = (v) => (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('en-US');
-const day = (d) => (d ? new Date(d).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const day = (d) => (d ? new Date(d).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
+/** @param {{ customer?: { name?: string, phone?: string }, statement: any, company?: string, companyPhone?: string, from?: string, to?: string }} args */
 export function buildStatementHtml({ customer = {}, statement, company = '', companyPhone = '', from = '', to = '' }) {
   const rows = statement.rows.map((r) => `<tr><td>${day(r.date)}</td><td>${esc(r.kind)}</td><td class="m">${esc(r.ref)}</td><td>${esc(r.desc)}</td><td class="n">${money(r.amount)}</td><td class="n">${money(r.paid)}</td><td class="n ${r.remaining > 0 ? 'due' : ''}">${money(r.remaining)}</td></tr>`).join('');
   const t = statement.totals;

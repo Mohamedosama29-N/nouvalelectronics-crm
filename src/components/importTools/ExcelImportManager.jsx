@@ -26,7 +26,7 @@ export function ExcelImportManager() {
   const downloadTemplate = () => {
     const templateRows = [
       ['product_name', 'model_name', 'main_fault_code', 'main_fault_description', 'sub_fault_code', 'sub_fault_description', 'product_code'],
-      ['نوفال مكنسة', 'LM5700', 'ERR-001', 'الجهاز لا يعمل', 'SUB-001', 'لا يوجد طاقة', 'NV-MK-001'],
+      ['نوفال مكنسة', 'LM5700', 'ERR-001', 'الجهاز لا يعمل', 'SUB-001', 'مفيش طاقة', 'NV-MK-001'],
       ['نوفال مكنسة', 'LM5700', 'ERR-001', 'الجهاز لا يعمل', 'SUB-002', 'سلك الكهرباء مقطوع', 'NV-MK-002'],
       ['نوفال مكنسة', 'LM5700', 'ERR-002', 'شفط ضعيف', 'SUB-003', 'فلتر مسدود', 'NV-MK-003'],
       ['خلاط نوفال', 'BL-2000', 'ERR-101', 'الموتور لا يعمل', 'SUB-101', 'دوار الموتور تالف', 'NV-BL-001'],
@@ -72,7 +72,7 @@ export function ExcelImportManager() {
       return !name.endsWith('.csv') && !name.endsWith('.xlsx');
     });
     if (invalidFile) {
-      showError(`الملف "${invalidFile.name}" مش CSV ولا Excel - يرجى رفع ملفات CSV أو Excel فقط`);
+      showError(`الملف "${invalidFile.name}" مش CSV ولا Excel - من فضلك ارفع ملفات CSV أو Excel فقط`);
       return;
     }
 
@@ -206,7 +206,7 @@ export function ExcelImportManager() {
 
   const handleImport = async () => {
     if (!previewData.length) {
-      showError("لا توجد بيانات للاستيراد");
+      showError("مفيش بيانات للاستيراد");
       return;
     }
     
@@ -286,7 +286,7 @@ export function ExcelImportManager() {
             productId = productRef.id;
             existingProducts.set(row.product_name, productId);
             productsCreated++;
-            addLog(`✅ تم إنشاء المنتج: ${row.product_name}`, 'success');
+            addLog(`تم إنشاء المنتج: ${row.product_name}`, 'success');
           }
           
           // 2. إنشاء الموديل إذا لم يكن موجوداً
@@ -301,7 +301,7 @@ export function ExcelImportManager() {
             modelId = modelRef.id;
             existingModels.set(modelKey, modelId);
             modelsCreated++;
-            addLog(`✅ تم إنشاء الموديل: ${row.model_name} (تابع لـ ${row.product_name})`, 'success');
+            addLog(`تم إنشاء الموديل: ${row.model_name} (تابع لـ ${row.product_name})`, 'success');
           }
           
           // 3. إنشاء كود العطل الرئيسي إذا كان موجوداً في البيانات
@@ -318,7 +318,7 @@ export function ExcelImportManager() {
               mainFaultId = mainFaultRef.id;
               existingMainFaults.set(mainFaultKey, mainFaultId);
               mainFaultsCreated++;
-              addLog(`✅ تم إنشاء كود العطل الرئيسي: ${row.main_fault_code} - ${row.main_fault_description.substring(0, 30)}...`, 'success');
+              addLog(`تم إنشاء كود العطل الرئيسي: ${row.main_fault_code} - ${row.main_fault_description.substring(0, 30)}...`, 'success');
             }
             
             // 4. إنشاء كود العطل الفرعي إذا كان موجوداً في البيانات
@@ -336,7 +336,7 @@ export function ExcelImportManager() {
                 existingSubFaults.set(subFaultKey, { description: row.sub_fault_description, productCode: row.product_code || '' });
                 subFaultsCreated++;
                 if (row.product_code) productCodesLinked++;
-                addLog(`✅ تم إنشاء كود العطل الفرعي: ${row.sub_fault_code} - ${row.sub_fault_description.substring(0, 30)}...${row.product_code ? ` (كود المنتج: ${row.product_code})` : ''}`, 'success');
+                addLog(`تم إنشاء كود العطل الفرعي: ${row.sub_fault_code} - ${row.sub_fault_description.substring(0, 30)}...${row.product_code ? ` (كود المنتج: ${row.product_code})` : ''}`, 'success');
               } else {
                 // 🛠️ FIX: كان بيتجاهل الصف تمامًا لو الكود موجود بالفعل،
                 // حتى لو الشيت الجديد فيه كود منتج مضاف أو متغيّر عن
@@ -353,9 +353,9 @@ export function ExcelImportManager() {
                   existingSubFaults.set(subFaultKey, { id: existing.id, description: newDescription, productCode: newProductCode });
                   subFaultsUpdated++;
                   if (newProductCode) productCodesLinked++;
-                  addLog(`🔄 تم تحديث كود العطل الفرعي: ${row.sub_fault_code}${newProductCode ? ` (كود المنتج: ${newProductCode})` : ''}`, 'success');
+                  addLog(`تم تحديث كود العطل الفرعي: ${row.sub_fault_code}${newProductCode ? ` (كود المنتج: ${newProductCode})` : ''}`, 'success');
                 } else {
-                  addLog(`⚠️ كود العطل الفرعي ${row.sub_fault_code} موجود بالفعل ومطابق - تم تخطيه`, 'warning');
+                  addLog(`كود العطل الفرعي ${row.sub_fault_code} موجود بالفعل ومطابق - تم تخطيه`, 'warning');
                 }
               }
             }
@@ -363,7 +363,7 @@ export function ExcelImportManager() {
           
         } catch (err) {
           errors.push(`${row.product_name} - ${row.model_name}: ${err.message}`);
-          addLog(`❌ خطأ في استيراد: ${row.product_name} - ${row.model_name}: ${err.message}`, 'error');
+          addLog(`خطأ في استيراد: ${row.product_name} - ${row.model_name}: ${err.message}`, 'error');
         }
       }
       
@@ -375,27 +375,27 @@ export function ExcelImportManager() {
         productCodes: productCodesLinked
       });
       
-      addLog(`✅ تم اكتمال الاستيراد!`, 'success');
-      addLog(`📦 المنتجات: تم إنشاء ${productsCreated} منتج جديد`, 'success');
-      addLog(`🔧 الموديلات: تم إنشاء ${modelsCreated} موديل جديد`, 'success');
-      addLog(`⚠️ أكواد الأعطال الرئيسية: تم إنشاء ${mainFaultsCreated} كود جديد`, 'success');
-      addLog(`🔹 أكواد الأعطال الفرعية: تم إنشاء ${subFaultsCreated} كود جديد، وتحديث ${subFaultsUpdated} كود موجود`, 'success');
+      addLog(`تم اكتمال الاستيراد!`, 'success');
+      addLog(`المنتجات: تم إنشاء ${productsCreated} منتج جديد`, 'success');
+      addLog(`الموديلات: تم إنشاء ${modelsCreated} موديل جديد`, 'success');
+      addLog(`أكواد الأعطال الرئيسية: تم إنشاء ${mainFaultsCreated} كود جديد`, 'success');
+      addLog(`أكواد الأعطال الفرعية: تم إنشاء ${subFaultsCreated} كود جديد، وتحديث ${subFaultsUpdated} كود موجود`, 'success');
       
       if (errors.length > 0) {
-        addLog(`⚠️ عدد الأخطاء: ${errors.length}`, 'warning');
+        addLog(`عدد الأخطاء: ${errors.length}`, 'warning');
       }
       
-      showSuccess(`تم استيراد ${previewData.length} صف بنجاح. تم إنشاء ${productsCreated} منتج، ${modelsCreated} موديل، ${mainFaultsCreated} كود رئيسي، ${subFaultsCreated} كود فرعي جديد، وتحديث ${subFaultsUpdated} كود فرعي موجود (منهم ${productCodesLinked} مرتبط بكود منتج).`);
+      showSuccess(`تم استيراد ${previewData.length} صف. تم إنشاء ${productsCreated} منتج، ${modelsCreated} موديل، ${mainFaultsCreated} كود رئيسي، ${subFaultsCreated} كود فرعي جديد، وتحديث ${subFaultsUpdated} كود فرعي موجود (منهم ${productCodesLinked} مرتبط بكود منتج).`);
       
       setFiles([]);
       setPreviewData([]);
       setShowPreview(false);
-      document.getElementById('excelFileInput').value = '';
+      /** @type {HTMLInputElement} */ (document.getElementById('excelFileInput')).value = '';
       
     } catch (error) {
       console.error('Import error:', error);
-      addLog(`❌ خطأ عام في الاستيراد: ${error.message}`, 'error');
-      showError("حدث خطأ أثناء عملية الاستيراد");
+      addLog(`خطأ عام في الاستيراد: ${error.message}`, 'error');
+      showError("حصلت مشكلة في عملية الاستيراد");
     }
     
     setLoading(false);
@@ -512,7 +512,7 @@ export function ExcelImportManager() {
               <tbody className="divide-y">
                 {previewData.slice(0, 300).map((row, idx) => (
                   <tr key={idx}>
-                    {files.length > 1 && <td className="p-2 text-[10px] text-slate-400">{row._sourceFile}</td>}
+                    {files.length > 1 && <td className="p-2 text-[11px] text-slate-400">{row._sourceFile}</td>}
                     <td className="p-2 font-bold">{row.product_name}</td>
                     <td className="p-2">{row.model_name}</td>
                     <td className="p-2 font-mono text-amber-600">{row.main_fault_code || '-'}</td>
@@ -594,7 +594,7 @@ export function ExcelImportManager() {
             ) : (
               <>
                 <p className="text-lg font-bold">جاري استيراد البيانات...</p>
-                <p className="text-sm text-slate-500">يرجى الانتظار، قد تستغرق العملية بضع ثوانٍ</p>
+                <p className="text-sm text-slate-500">من فضلك استنى، قد تستغرق العملية بضع ثوانٍ</p>
               </>
             )}
           </div>

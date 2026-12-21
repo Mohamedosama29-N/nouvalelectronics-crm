@@ -13,6 +13,7 @@ const inp = 'w-full border border-slate-200 dark:border-slate-700 rounded-lg p-2
 const btn = 'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-bold disabled:opacity-50';
 
 // 🔐 التحقق بخطوتين (Google Authenticator) — على Turso بس (السيرفر هو اللي بيتحقق من الكود)
+/** @param {Record<string, any>} props */
 function TwoFactorSection({ appUser }) {
   const [st, setSt] = useState({ loading: true, enabled: false });
   const [setup, setSetup] = useState(null); // { secret, uri, qr }
@@ -72,7 +73,7 @@ function TwoFactorSection({ appUser }) {
         <>
           <p className="text-xs text-slate-500">1) نزّل تطبيق <b>Google Authenticator</b> على موبايلك. 2) دوس + وامسح الكود ده. 3) اكتب الـ 6 أرقام اللي ظهروا.</p>
           <img src={setup.qr} alt="QR" className="mx-auto rounded-lg bg-white p-1" width={180} height={180} />
-          <p className="text-[10px] text-center text-slate-400 break-all" dir="ltr">{setup.secret}</p>
+          <p className="text-[11px] text-center text-slate-400 break-all" dir="ltr">{setup.secret}</p>
           <input className={inp} dir="ltr" inputMode="numeric" maxLength={6} placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} />
           <button type="button" onClick={enable} disabled={busy || code.length < 6} className={`${btn} bg-teal-600 text-white`}>{busy && <Loader2 size={16} className="animate-spin" />} تأكيد وتفعيل</button>
         </>
@@ -90,6 +91,7 @@ function TwoFactorSection({ appUser }) {
 }
 
 // 🔑 الموظف يغيّر باسوورده بنفسه — بيتغير في السيستم وفي الدخول الآمن (لو متفعّل) مع بعض
+/** @param {Record<string, any>} props */
 export function ChangeMyPassword({ appUser, onClose }) {
   const [f, setF] = useState({ current: '', next: '', confirm: '' });
   const [busy, setBusy] = useState(false);

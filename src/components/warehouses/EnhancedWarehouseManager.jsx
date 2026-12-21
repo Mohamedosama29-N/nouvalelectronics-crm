@@ -25,6 +25,7 @@ import { formatDate } from '../../utils/format';
 import { getRoleColor, getRoleIcon } from '../../utils/roleHelpers';
 import { getInventoryBySerial } from '../../utils/inventorySearch';
 
+/** @param {Record<string, any>} props */
 export function EnhancedWarehouseManager({ warehouses, appUser, setGlobalLoading }) {
    const [name, setName] = useState('');
    const [location, setLocation] = useState('');
@@ -136,13 +137,13 @@ export function EnhancedWarehouseManager({ warehouses, appUser, setGlobalLoading
      }
 
      if (bulkDeleteConfirm !== 'حذف') {
-       showError("يرجى كتابة 'حذف' لتأكيد العملية");
+       showError("من فضلك اكتب 'حذف' لتأكيد العملية");
        return;
      }
 
      const confirmed = await showConfirm(
        'تأكيد الحذف المجمع',
-       `هل أنت متأكد من حذف ${selectedItems.size} صنف من مخزون هذا الفرع بشكل نهائي؟`,
+       `متأكد إنك عايز تمسح ${selectedItems.size} صنف من مخزون هذا الفرع بشكل نهائي؟`,
        'warning',
        'نعم، احذف الكل'
      );
@@ -172,7 +173,7 @@ export function EnhancedWarehouseManager({ warehouses, appUser, setGlobalLoading
        }
 
        await logUserActivity(appUser, 'حذف مجمع مخزون فرع', `تم حذف ${deleted} صنف من مخزون ${selectedWarehouse.name}`);
-       showSuccess(`تم حذف ${deleted} صنف بنجاح`);
+       showSuccess(`تم حذف ${deleted} صنف`);
        
        setSelectedItems(new Set());
        setShowBulkDeleteModal(false);
@@ -185,7 +186,7 @@ export function EnhancedWarehouseManager({ warehouses, appUser, setGlobalLoading
        
      } catch (error) {
        console.error("Bulk delete error:", error);
-       showError("حدث خطأ أثناء الحذف المجمع");
+       showError("حصلت مشكلة في الحذف المجمع");
      }
      setGlobalLoading(false);
    };
@@ -199,13 +200,13 @@ export function EnhancedWarehouseManager({ warehouses, appUser, setGlobalLoading
   }
 
   if (!transferData.toWarehouse) {
-    showError("يرجى اختيار الفرع المستهدف");
+    showError("من فضلك اختار الفرع المستهدف");
     return;
   }
 
   const confirmed = await showConfirm(
     'تأكيد النقل',
-    `هل أنت متأكد من نقل ${selectedItems.size} صنف إلى الفرع المحدد؟`,
+    `متأكد إنك عايز تنقل ${selectedItems.size} صنف إلى الفرع المحدد؟`,
     'info',
     'نعم، نقل'
   );
@@ -250,7 +251,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
       `نقل ${selectedItems.size} صنف من ${selectedWarehouse.name}`
     );
 
-    showSuccess("تم نقل الأصناف بنجاح");
+    showSuccess("تم نقل الأصناف");
 
     setSelectedItems(new Set());
     setShowTransferModal(false);
@@ -273,7 +274,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
   } catch (error) {
 
     console.error("Transfer error:", error);
-    showError("حدث خطأ أثناء نقل الأصناف");
+    showError("حصلت مشكلة في نقل الأصناف");
 
   } finally {
 
@@ -299,7 +300,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
           managers: [],
           users: []
         }); 
-        showSuccess("تم إضافة الفرع بنجاح"); 
+        showSuccess("تم إضافة الفرع"); 
         setName(''); 
         setLocation('');
         setPhone('');
@@ -334,7 +335,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
          setGlobalLoading(false);
          showError(
            `لا يمكن حذف هذا الفرع لأنه مرتبط بـ ${invSnap.size} صنف مخزون و ${empSnap.size} موظف. ` +
-           `يرجى نقل المخزون وإعادة تعيين الموظفين لفرع آخر أولاً.`
+           `من فضلك انقل المخزون وإعادة تعيين الموظفين لفرع آخر أولاً.`
          );
          return;
        }
@@ -346,7 +347,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
 
      const confirmed = await showConfirm(
        'تأكيد حذف الفرع',
-       'هل أنت متأكد من حذف هذا الفرع؟'
+       'متأكد إنك عايز تمسح هذا الفرع؟'
      );
      
      if (!confirmed) {
@@ -356,7 +357,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
      
      try {
        await deleteDoc(doc(db, 'warehouses', id));
-       showSuccess("تم حذف الفرع بنجاح");
+       showSuccess("تم حذف الفرع");
        setSelectedWarehouse(null);
      } catch(e) {
        console.error(e);
@@ -571,7 +572,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                  placeholder="العنوان بالتفصيل" 
                  value={address} 
                  onChange={e=>setAddress(e.target.value)} 
-                 rows="2"
+                 rows={2}
                />
                <button className="md:col-span-3 bg-slate-900 dark:bg-teal-600 text-white py-3 rounded-xl font-bold shadow-md hover:bg-black dark:hover:bg-teal-700 transition-colors flex items-center justify-center gap-2">
                  <Plus size={18}/> إضافة فرع
@@ -595,12 +596,12 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                            <MapPin size={18} className={selectedWarehouse?.id === w.id ? 'text-teal-600' : 'text-slate-400'}/>
                            <div className="text-right">
                              <span className="font-bold text-slate-800 dark:text-white block">{w.name}</span>
-                             {w.location && <span className="text-[10px] text-slate-500 dark:text-slate-400">{w.location}</span>}
-                             {w.manager && <span className="text-[10px] text-teal-400 block">مدير: {w.manager}</span>}
+                             {w.location && <span className="text-[11px] text-slate-500 dark:text-slate-400">{w.location}</span>}
+                             {w.manager && <span className="text-[11px] text-teal-400 block">مدير: {w.manager}</span>}
                            </div>
                         </div>
                         {w.id === 'main' && (
-                          <span className="text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 px-2 py-1 rounded-full">رئيسي</span>
+                          <span className="text-[11px] bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 px-2 py-1 rounded-full">رئيسي</span>
                         )}
                      </button>
                   ))}
@@ -652,7 +653,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                         </div>
                         <div className="bg-emerald-50 dark:bg-emerald-900/30 p-3 rounded-xl text-center">
                            <p className="text-xs text-emerald-600 dark:text-emerald-400 mb-1">قيمة المخزون</p>
-                           <p className="text-lg font-black text-emerald-800 dark:text-emerald-300">{warehouseStats.totalValue.toLocaleString()} ج</p>
+                           <p className="text-lg font-black text-emerald-800 dark:text-emerald-300">{warehouseStats.totalValue.toLocaleString('en-US')} ج</p>
                         </div>
                         <div className="bg-purple-50 dark:bg-purple-900/30 p-3 rounded-xl text-center">
                            <p className="text-xs text-purple-600 dark:text-purple-400 mb-1">المستخدمون</p>
@@ -664,7 +665,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                         </div>
                         <div className="bg-rose-50 dark:bg-rose-900/30 p-3 rounded-xl text-center">
                            <p className="text-xs text-rose-600 dark:text-rose-400 mb-1">مبيعات الشهر</p>
-                           <p className="text-lg font-black text-rose-800 dark:text-rose-300">{warehouseStats.monthlySales.toLocaleString()} ج</p>
+                           <p className="text-lg font-black text-rose-800 dark:text-rose-300">{warehouseStats.monthlySales.toLocaleString('en-US')} ج</p>
                         </div>
                      </div>
 
@@ -715,7 +716,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                              value={editingWarehouse.address || ''}
                              onChange={e => setEditingWarehouse({...editingWarehouse, address: e.target.value})}
                              placeholder="العنوان"
-                             rows="2"
+                             rows={2}
                            />
                            <div className="flex gap-2">
                              <button onClick={handleUpdateWarehouse} className="flex-1 bg-teal-600 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-teal-700">
@@ -771,8 +772,8 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                                       <RoleIcon size={16} className={`text-${getRoleColor(user.role)}-600`}/>
                                       <div>
                                         <p className="font-bold text-slate-800 dark:text-white">{user.name}</p>
-                                        <p className="text-[10px] text-slate-500 dark:text-slate-400">{user.email}</p>
-                                        {user.jobTitle && <p className="text-[9px] text-teal-400">{user.jobTitle}</p>}
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{user.email}</p>
+                                        {user.jobTitle && <p className="text-[11px] text-teal-400">{user.jobTitle}</p>}
                                       </div>
                                     </div>
                                     {appUser.role === 'admin' && (
@@ -790,7 +791,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                             </div>
                           ) : (
                             <p className="text-slate-400 dark:text-slate-500 text-xs p-4 text-center border border-dashed rounded-xl">
-                              لا يوجد مستخدمون معينون لهذا الفرع
+                              مفيش مستخدمون معينون لهذا الفرع
                             </p>
                           )}
 
@@ -808,7 +809,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                                           <RoleIcon size={16} className={`text-${getRoleColor(user.role)}-600`}/>
                                           <div>
                                             <p className="font-bold text-slate-800 dark:text-white">{user.name}</p>
-                                            <p className="text-[10px] text-slate-500 dark:text-slate-400">{user.email}</p>
+                                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{user.email}</p>
                                           </div>
                                         </div>
                                         <button
@@ -889,7 +890,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                                       <td className="p-2 text-slate-600 dark:text-slate-400">{item.category || 'عام'}</td>
                                       <td className="p-2 text-center">{item.quantity}</td>
                                       <td className="p-2 text-center">{item.price * item.quantity} ج</td>
-                                      <td className="p-2 text-center font-black text-teal-600 dark:text-teal-400">{(item.quantity * item.price).toLocaleString()} ج</td>
+                                      <td className="p-2 text-center font-black text-teal-600 dark:text-teal-400">{(item.quantity * item.price).toLocaleString('en-US')} ج</td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -897,7 +898,7 @@ if (merged) showInfo(`${merged} صنف كان موجود في الفرع الم�
                             </div>
                           ) : (
                             <p className="text-slate-400 dark:text-slate-500 text-xs p-8 text-center border border-dashed rounded-xl">
-                              لا يوجد مخزون في هذا الفرع
+                              مفيش مخزون في هذا الفرع
                             </p>
                           )}
                        </div>

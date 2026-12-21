@@ -85,7 +85,7 @@ export function summarizeMatches(matches) {
 // ------------------------- رسائل العملاء -------------------------
 export const statusLabel = (v) => TICKET_STATUSES.find((s) => s.value === v)?.label || v || '';
 
-const money = (n) => `${Math.round(Number(n) || 0).toLocaleString()} ج`;
+const money = (n) => `${Math.round(Number(n) || 0).toLocaleString('en-US')} ج`;
 
 export function templateMessage(ticket, { companyName = '' } = {}) {
   const name = firstName(ticket.customerName);
@@ -135,7 +135,7 @@ export function whatsappLink(phone, text) {
 // ملخص محلي للتذكرة (من غير ذكاء اصطناعي)
 export function localTicketSummary(ticket, now = new Date()) {
   const created = toDate(ticket.createdAt);
-  const days = created ? Math.max(0, Math.floor((now - created) / 86400000)) : null;
+  const days = created ? Math.max(0, Math.floor((+(+(now) - created)) / 86400000)) : null;
   const parts = (ticket.spareParts || []).map((p) => `${p.name}${Number(p.quantity) > 1 ? ` ×${p.quantity}` : ''}`);
   const hist = (ticket.statusHistory || []).slice(-3).map((h) => statusLabel(h.status));
   const lines = [

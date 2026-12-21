@@ -14,7 +14,7 @@ describe('branch isolation on reads', () => {
   });
   it('a client-sent __scope is ignored', () => {
     expect(scopeQuery({ parent: 'transactions', __scope: { f: 'warehouseId', v: 'main' } }, { role: 'admin' }).__scope).toBeUndefined();
-    expect(scopeQuery({ parent: 'customers' }, cashier).__scope).toBeUndefined();
+    expect(scopeQuery({ parent: 'customers', filters: [{ f: 'phone', op: '==', v: '0100' }] }, cashier).__scope).toBeUndefined();
   });
   it('query and aggregate only see the branch', async () => {
     const c = createLocalClient(); await ensureSchema(c);

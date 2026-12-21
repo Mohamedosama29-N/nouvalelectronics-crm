@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { btn } from '../ui/kit';
 import {
   collection, addDoc, getDocs, doc, updateDoc, query, where, serverTimestamp, orderBy, limit, writeBatch, startAfter, getCountFromServer, increment
 } from 'firebase/firestore';
@@ -40,7 +41,9 @@ import { backupCollectionsToFile, deleteAllDocs } from '../../utils/fullBackup';
 import { buildInventorySearchTokens, buildQueryTokens, buildSearchTokens, normalizePhone, normalizeSearch, normalizeSerial, sanitizeDocId } from '../../utils/search';
 import { validators } from '../../utils/validators';
 import { useIntent } from '../../hooks/useIntent';
+import { InventoryTable } from './InventoryTable';
 
+/** @param {Record<string, any>} props */
 export function InventoryManager({ appUser, warehouses, setGlobalLoading, warehouseMap }) {
   // 🏬 قيمة المخزن من ملف Excel → رقم مخزن حقيقي. Excel (خصوصاً بالعربي) ساعات بيحط حروف مخفية
   // حوالين الكلمة (اتجاه الكتابة)، أو حد يكتب "Main" أو اسم المخزن بدل رقمه، فالصنف كان بيتسجل
@@ -74,7 +77,7 @@ export function InventoryManager({ appUser, warehouses, setGlobalLoading, wareho
   useIntent('inventory-search', ({ text }) => setSearch(text || ''));
   const debouncedSearch = useDebounce(search, 700);
   const [editingItem, setEditingItem] = useState(null);
-  const [newItem, setNewItem] = useState({ 
+  const [newItem, setNewItem] = useState(/** @type {Record<string, any>} */ ({ 
     serialNumber: '', 
     name: '', 
     quantity: 1, 
@@ -86,7 +89,7 @@ export function InventoryManager({ appUser, warehouses, setGlobalLoading, wareho
     location: '',
     tags: [],
     notes: ''
-  });
+  }));
   const fileInputRef = useRef(null);
   
   const [, setLastDoc] = useState(null);
@@ -101,18 +104,18 @@ export function InventoryManager({ appUser, warehouses, setGlobalLoading, wareho
   const [showBulkUpdate, setShowBulkUpdate] = useState(false);
   const [bulkPercent, setBulkPercent] = useState(0);
   
-  const [importProgress, setImportProgress] = useState({ total: 0, processed: 0, status: '' });
+  const [importProgress, setImportProgress] = useState(/** @type {Record<string, any>} */ ({ total: 0, processed: 0, status: '' }));
   const [showImportModal, setShowImportModal] = useState(false);
   const [importData, setImportData] = useState([]);
   const [importErrors, setImportErrors] = useState([]);
   
-  const [searchFilters, setSearchFilters] = useState({});
+  const [searchFilters, setSearchFilters] = useState(/** @type {Record<string, any>} */ ({}));
   const [selectedItems, setSelectedItems] = useState(new Set());
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState('');
   const canPickAnyWarehouse = appUser?.role === 'admin' || !!appUser?.permissions?.viewAllWarehouses;
   // 🗑️ حذف كل المخزون بزرار واحد (للأدمن)
-  const [wipe, setWipe] = useState({ open: false, confirm: '', backup: true, total: null, running: false, done: 0 });
+  const [wipe, setWipe] = useState(/** @type {Record<string, any>} */ ({ open: false, confirm: '', backup: true, total: null, running: false, done: 0 }));
   const [availableTags, setAvailableTags] = useState([]);
   const [selectedTags, setSelectedTags] = useState([]);
 
@@ -189,12 +192,12 @@ const fixSearchKeys = async () => {
       }
     }
 
-    showSuccess(`✅ تم تحديث فهارس البحث وتصحيح المخزن المخصص لـ ${count} مستند (مخزون + عملاء + تذاكر)`);
+    showSuccess(`تم تحديث فهارس البحث وتصحيح المخزن المخصص لـ ${count} مستند (مخزون + عملاء + تذاكر)`);
     loadItems(1); // إعادة تحميل بيانات المخزون
     loadTotalCount();
   } catch (error) {
     console.error('Error:', error);
-    showError('❌ فشل التحديث');
+    showError('فشل التحديث');
   }
   setGlobalLoading(false);
 };
@@ -306,11 +309,11 @@ const loadItems = useCallback(async (page = 1) => {
   } catch (e) {
     console.error("Error loading inventory:", e);
     if (e.code === 'permission-denied') {
-      showError("❌ خطأ في الصلاحيات: تأكد من إعدادات قواعد الأمان في Firebase");
+      showError("خطأ في الصلاحيات: تأكد من إعدادات قواعد الأمان في Firebase");
     } else if (e.message.includes('index')) {
-      showError("⚠️ يحتاج هذا البحث إلى تهيئة فهارس Firebase. انتظر دقيقة ثم حاول مرة أخرى.");
+      showError("يحتاج هذا البحث إلى تهيئة فهارس Firebase. انتظر دقيقة ثم حاول مرة أخرى.");
     } else {
-      showError("❌ فشل تحميل المخزون: " + e.message);
+      showError("فشل تحميل المخزون: " + e.message);
     }
   }
   setLoadingData(false);
@@ -380,13 +383,13 @@ useEffect(() => {
     }
 
     if (bulkDeleteConfirm !== 'حذف') {
-      showError("يرجى كتابة 'حذف' لتأكيد العملية");
+      showError("من فضلك اكتب 'حذف' لتأكيد العملية");
       return;
     }
 
     const confirmed = await showConfirm(
       'تأكيد الحذف المجمع',
-      `هل أنت متأكد من حذف ${selectedItems.size} صنف بشكل نهائي؟`,
+      `متأكد إنك عايز تمسح ${selectedItems.size} صنف بشكل نهائي؟`,
       'warning',
       'نعم، احذف الكل'
     );
@@ -416,7 +419,7 @@ useEffect(() => {
       }
 
       await logUserActivity(appUser, 'حذف مجمع', `تم حذف ${deleted} صنف من المخزون`);
-      showSuccess(`تم حذف ${deleted} صنف بنجاح`);
+      showSuccess(`تم حذف ${deleted} صنف`);
       
       setSelectedItems(new Set());
       setShowBulkDeleteModal(false);
@@ -428,7 +431,7 @@ useEffect(() => {
       
     } catch (error) {
       console.error("Bulk delete error:", error);
-      showError("حدث خطأ أثناء الحذف المجمع");
+      showError("حصلت مشكلة في الحذف المجمع");
     }
     setGlobalLoading(false);
   };
@@ -461,11 +464,11 @@ useEffect(() => {
     try {
       if (wipe.backup) {
         const counts = await backupCollectionsToFile(['inventory'], { user: appUser, label: 'inventory-before-wipe' });
-        showInfo(`اتنزّلت نسخة احتياطية فيها ${(counts.inventory || 0).toLocaleString('ar-EG')} صنف قبل الحذف`);
+        showInfo(`اتنزّلت نسخة احتياطية فيها ${(counts.inventory || 0).toLocaleString('ar-EG-u-nu-latn')} صنف قبل الحذف`);
       }
       const deleted = await deleteAllDocs('inventory', (n) => setWipe((w) => ({ ...w, done: n })));
       await logUserActivity(appUser, 'حذف كل المخزون', `تم حذف ${deleted} صنف (كل المخازن)${wipe.backup ? ' بعد تنزيل نسخة احتياطية' : ''}`);
-      showSuccess(`تم حذف ${deleted.toLocaleString('ar-EG')} صنف من المخزون`);
+      showSuccess(`تم حذف ${deleted.toLocaleString('ar-EG-u-nu-latn')} صنف من المخزون`);
       setWipe({ open: false, confirm: '', backup: true, total: null, running: false, done: 0 });
       setSelectedItems(new Set());
       setPageCursors([null]);
@@ -607,9 +610,9 @@ useEffect(() => {
           await logUserActivity(appUser, 'استيراد أصناف', `استيراد ${realCounts.processed} صنف (فشل ${realCounts.failed})`);
           
           if (realCounts.failed === 0) {
-            showSuccess(`✅ تم استيراد ${realCounts.processed} صنف بنجاح فعليًا في قاعدة البيانات`);
+            showSuccess(`تم استيراد ${realCounts.processed} صنف فعليًا في قاعدة البيانات`);
           } else {
-            showWarning(`⚠️ اتحفظ فعليًا ${realCounts.processed} صنف، وفشل حفظ ${realCounts.failed} صنف (راجع Console لتفاصيل الخطأ)`);
+            showWarning(`اتحفظ فعليًا ${realCounts.processed} صنف، وفشل حفظ ${realCounts.failed} صنف (راجع Console لتفاصيل الخطأ)`);
           }
           
           setLastDoc(null);
@@ -620,7 +623,7 @@ useEffect(() => {
           worker.terminate();
           
         } else if (type === 'error') {
-          showError(`❌ خطأ في الاستيراد: ${error}`);
+          showError(`خطأ في الاستيراد: ${error}`);
           setGlobalLoading(false);
           worker.terminate();
         }
@@ -628,14 +631,14 @@ useEffect(() => {
 
       worker.onerror = (error) => {
         console.error("Worker error:", error);
-        showError("حدث خطأ في عملية الاستيراد");
+        showError("حصلت مشكلة في عملية الاستيراد");
         setGlobalLoading(false);
         worker.terminate();
       };
       
     } catch (err) {
       console.error("Import error:", err);
-      showError("حدث خطأ أثناء الاستيراد: " + err.message);
+      showError("حصلت مشكلة في الاستيراد: " + err.message);
       setGlobalLoading(false);
     }
 
@@ -657,7 +660,7 @@ useEffect(() => {
     const reader = new FileReader();
     reader.onload = async (event) => {
       try {
-        const text = event.target.result;
+        const text = String(event.target.result);
         
         let data;
         if (text.length > 500000) {
@@ -670,7 +673,7 @@ useEffect(() => {
             };
           });
         } else {
-          data = parseCSV(text);
+          data = await parseCSV(text); // بترجع Promise لو أكتر من 1000 سطر
         }
         
         processParsedData(data);
@@ -744,7 +747,7 @@ useEffect(() => {
         setImportData(validData);
         setImportErrors([]);
         setShowImportModal(true);
-        showSuccess(`تم تحميل ${validData.length} صنف بنجاح`);
+        showSuccess(`تم تحميل ${validData.length} صنف`);
         if (unknownWh.size) showWarning(`مخزن مش معروف في الملف (${[...unknownWh].slice(0, 3).join('، ')}) — الأصناف دي هتتسجل على مخزنك`);
       }
       
@@ -875,7 +878,7 @@ useEffect(() => {
       `إضافة ${qtyNum} قطعة من ${newItem.name} (S/N: ${serialNormalized})`
     );
 
-    showSuccess("تم إضافة الصنف بنجاح");
+    showSuccess("تم إضافة الصنف");
 
     setLastDoc(null);
     setPageCursors([null]);
@@ -966,7 +969,7 @@ useEffect(() => {
           minStock: dataToUpdate.minStock
         } : i
       ));
-      showSuccess("تم تعديل الصنف بنجاح");
+      showSuccess("تم تعديل الصنف");
     } catch (error) {
       if (error.code === 'permission-denied') {
         showError("خطأ في الصلاحيات: تأكد من إعدادات قواعد الأمان في Firebase");
@@ -981,7 +984,7 @@ useEffect(() => {
   const handleDeleteItem = async (item) => {
     const confirmed = await showConfirm(
       'تأكيد حذف الصنف',
-      `هل أنت متأكد من حذف "${item.name}"؟`,
+      `متأكد إنك عايز تمسح "${item.name}"؟`,
       'warning',
       'نعم، احذف'
     );
@@ -999,7 +1002,7 @@ useEffect(() => {
       
       await logUserActivity(appUser, 'حذف صنف', `تم حذف صنف: ${item.name} (S/N: ${item.serialNumber})`);
       setItems(prev => prev.filter(i => i.id !== item.id));
-      showSuccess(`✅ تم حذف "${item.name}" بنجاح`);
+      showSuccess(`تم حذف "${item.name}"`);
       
     } catch (error) {
       console.error("Delete error:", error);
@@ -1015,13 +1018,13 @@ useEffect(() => {
   const handleBulkUpdate = async () => {
     if (!requirePerm(appUser, 'bulkUpdatePrices')) return;
     if (!bulkPercent || bulkPercent === 0) {
-      showError("الرجاء إدخال نسبة مئوية صحيحة");
+      showError("من فضلك اكتب نسبة مئوية صحيحة");
       return;
     }
     
     const confirmed = await showConfirm(
       'تحديث الأسعار الشامل',
-      `هل أنت متأكد من تعديل جميع أسعار الأصناف بنسبة ${bulkPercent}%؟`
+      `متأكد إنك عايز تعدّل جميع أسعار الأصناف بنسبة ${bulkPercent}%؟`
     );
     
     if (!confirmed) return;
@@ -1041,7 +1044,7 @@ useEffect(() => {
       snap.empty = snap.docs.length === 0;
       
       if (snap.empty) {
-        showError("لا توجد أصناف للتحديث");
+        showError("مفيش أصناف للتحديث");
         setGlobalLoading(false);
         return;
       }
@@ -1088,7 +1091,7 @@ useEffect(() => {
       if (updatedCount === 0) {
         showInfo("لم يتم تحديث أي صنف - الأسعار لم تتغير");
       } else {
-        showSuccess(`تم تحديث أسعار ${updatedCount} صنف بنجاح`);
+        showSuccess(`تم تحديث أسعار ${updatedCount} صنف`);
       }
       
       setShowBulkUpdate(false);
@@ -1101,7 +1104,7 @@ useEffect(() => {
       if (e.code === 'permission-denied') {
         showError("خطأ في الصلاحيات: تأكد من إعدادات قواعد الأمان في Firebase");
       } else {
-        showError("حدث خطأ أثناء تحديث الأسعار: " + e.message);
+        showError("حصلت مشكلة في تحديث الأسعار: " + e.message);
       }
     } finally {
       setGlobalLoading(false);
@@ -1164,12 +1167,12 @@ useEffect(() => {
     {
       field: 'price',
       width: '8%',
-      render: (item) => <span className="font-black text-emerald-600 dark:text-emerald-400">{item.price.toLocaleString()} ج</span>
+      render: (item) => <span className="font-black text-emerald-600 dark:text-emerald-400">{item.price.toLocaleString('en-US')} ج</span>
     },
     {
       field: 'value',
       width: '8%',
-      render: (item) => <span className="font-black text-teal-600 dark:text-teal-400">{(item.price * item.quantity).toLocaleString()} ج</span>
+      render: (item) => <span className="font-black text-teal-600 dark:text-teal-400">{(item.price * item.quantity).toLocaleString('en-US')} ج</span>
     },
     {
       field: 'tags',
@@ -1177,12 +1180,12 @@ useEffect(() => {
       render: (item) => (
         <div className="flex flex-wrap gap-1">
           {item.tags?.slice(0, 2).map(tag => (
-            <span key={tag} className="px-1.5 py-0.5 bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 rounded text-[8px] font-bold">
+            <span key={tag} className="px-1.5 py-0.5 bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 rounded text-[11px] font-bold">
               {tag}
             </span>
           ))}
           {(item.tags?.length || 0) > 2 && (
-            <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400 rounded text-[8px] font-bold">
+            <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400 rounded text-[11px] font-bold">
               +{item.tags.length - 2}
             </span>
           )}
@@ -1226,7 +1229,7 @@ useEffect(() => {
     <div className="space-y-6 text-right" dir="rtl">
       {negativeStock.length > 0 && (
         <div className="bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 rounded-xl p-4 text-sm">
-          <p className="font-bold text-rose-700 dark:text-rose-300 mb-1">⚠️ أصناف رصيدها بالسالب ({negativeStock.length})</p>
+          <p className="font-bold text-rose-700 dark:text-rose-300 mb-1">أصناف رصيدها بالسالب ({negativeStock.length})</p>
           <p className="text-xs text-slate-600 dark:text-slate-300 mb-2">اتباع منها أكتر من الموجود (غالبًا بيع وقت ما النت كان قاطع). اجرد الصنف وصحّح الكمية.</p>
           <p className="text-xs font-mono">{negativeStock.map((x) => `${x.name} (${x.serialNumber}) = ${x.quantity}`).join('، ')}</p>
         </div>
@@ -1295,7 +1298,7 @@ useEffect(() => {
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 mb-2">
               هيتمسح <span className="font-bold text-rose-600">
-                {wipe.total === null ? '...' : wipe.total < 0 ? 'كل' : wipe.total.toLocaleString('ar-EG')}
+                {wipe.total === null ? '...' : wipe.total < 0 ? 'كل' : wipe.total.toLocaleString('ar-EG-u-nu-latn')}
               </span> صنف من كل المخازن بشكل نهائي (ومعاهم الأصناف المحذوفة قبل كده).
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
@@ -1320,8 +1323,8 @@ useEffect(() => {
             />
             {wipe.running && (
               <p className="text-xs font-bold text-rose-600 mb-3 flex items-center gap-2">
-                <Loader2 size={14} className="animate-spin"/> جاري الحذف... {wipe.done.toLocaleString('ar-EG')}
-                {wipe.total > 0 ? ` من ${wipe.total.toLocaleString('ar-EG')}` : ''}
+                <Loader2 size={14} className="animate-spin"/> جاري الحذف... {wipe.done.toLocaleString('ar-EG-u-nu-latn')}
+                {wipe.total > 0 ? ` من ${wipe.total.toLocaleString('ar-EG-u-nu-latn')}` : ''}
               </p>
             )}
             <div className="flex gap-2">
@@ -1377,7 +1380,7 @@ useEffect(() => {
                     </tr>
                   ))}
                   {importData.length > 10 && (
-                    <tr><td colSpan="7" className="p-2 text-center text-slate-400">... و {importData.length - 10} عناصر أخرى</td></tr>
+                    <tr><td colSpan={7} className="p-2 text-center text-slate-400">... و {importData.length - 10} عناصر أخرى</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1479,7 +1482,7 @@ useEffect(() => {
                   className="w-full border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg font-bold outline-none focus:border-teal-500 bg-white dark:bg-slate-900 text-sm resize-none"
                   value={editingItem.notes}
                   onChange={e => setEditingItem({...editingItem, notes: e.target.value})}
-                  rows="2"
+                  rows={2}
                 />
               </div>
               <div className="flex gap-2 pt-4">
@@ -1553,7 +1556,7 @@ useEffect(() => {
                </div>
                
                <div className="bg-amber-50 dark:bg-amber-900/30 p-3 rounded-lg border border-amber-100 dark:border-amber-800">
-                 <p className="text-[10px] text-amber-800 dark:text-amber-300 font-bold flex items-center gap-1">
+                 <p className="text-[11px] text-amber-800 dark:text-amber-300 font-bold flex items-center gap-1">
                    <AlertTriangle size={12}/>
                    تنبيه: هذا التعديل سيؤثر على جميع الأصناف في جميع المخازن
                  </p>
@@ -1592,7 +1595,7 @@ useEffect(() => {
                  <Package size={22} className="text-teal-600"/> إدارة المخزون
                </h3>
                <span className="bg-teal-100 dark:bg-teal-900 text-teal-700 dark:text-teal-300 px-3 py-1 rounded-lg text-xs font-bold">
-                 {totalCount.toLocaleString('ar-EG')} صنف
+                 {totalCount.toLocaleString('ar-EG-u-nu-latn')} صنف
                </span>
              </div>
              
@@ -1601,7 +1604,7 @@ useEffect(() => {
                   <button
                     onClick={fixSearchKeys}
                     title="يشغّل مرة واحدة لتحديث فهارس البحث ولتصحيح المخزن المخصص (warehouseId) للأصناف القديمة اللي مفيش عندها، ولحقل isDeleted الناقص في الأصناف والعملاء والتذاكر"
-                    className="bg-purple-600 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1 hover:bg-purple-700"
+                    className={btn.secondary}
                   >
                     <RefreshCw size={14} /> تحديث فهارس البحث (شامل)
                   </button>
@@ -1609,7 +1612,7 @@ useEffect(() => {
                 {selectedItems.size > 0 && appUser.permissions?.bulkDeleteInventory && (
                   <button 
                     onClick={() => setShowBulkDeleteModal(true)} 
-                    className="bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 px-4 py-2 rounded-lg text-xs font-bold hover:bg-rose-100 dark:hover:bg-rose-900/50 flex items-center justify-center gap-2"
+                    className={btn.danger}
                   >
                     <TrashIcon size={14}/> حذف {selectedItems.size} صنف
                   </button>
@@ -1619,7 +1622,7 @@ useEffect(() => {
                   <button
                     onClick={openWipeAll}
                     title="حذف كل أصناف المخزون في كل المخازن مرة واحدة"
-                    className="bg-rose-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-rose-700 flex items-center justify-center gap-2"
+                    className={btn.danger}
                   >
                     <TrashIcon size={14}/> حذف كل المخزون
                   </button>
@@ -1628,7 +1631,7 @@ useEffect(() => {
                 {appUser.role === 'admin' && (
                    <button 
                      onClick={()=>setShowBulkUpdate(true)} 
-                     className="bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 px-4 py-2 rounded-lg text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/50 flex items-center justify-center gap-2"
+                     className={btn.secondary}
                    >
                      <Percent size={14}/> تعديل الأسعار
                    </button>
@@ -1636,7 +1639,7 @@ useEffect(() => {
                 
                 <button 
                   onClick={downloadTemplate}
-                  className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-4 py-2 rounded-lg text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 flex items-center justify-center gap-2"
+                  className={btn.secondary}
                 >
                   <DownloadIcon size={14}/> قالب
                 </button>
@@ -1650,21 +1653,21 @@ useEffect(() => {
                 />
                 <button 
                   onClick={()=>fileInputRef.current.click()} 
-                  className="bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 px-4 py-2 rounded-lg text-xs font-bold hover:bg-teal-100 dark:hover:bg-teal-900/50 flex items-center justify-center gap-2"
+                  className={btn.secondary}
                 >
                   <UploadCloud size={14}/> استيراد
                 </button>
                 
                 <button 
                   onClick={()=>exportInventory('csv')} 
-                  className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-4 py-2 rounded-lg text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 flex items-center justify-center gap-2"
+                  className={btn.secondary}
                 >
                   <Download size={14}/> تصدير CSV
                 </button>
 
                 <button 
                   onClick={()=>exportInventory('xlsx')} 
-                  className="bg-emerald-600 text-white px-4 py-2 rounded-lg text-xs font-bold hover:bg-emerald-700 flex items-center justify-center gap-2"
+                  className={btn.secondary}
                 >
                   <Download size={14}/> تصدير Excel
                 </button>
@@ -1674,7 +1677,7 @@ useEffect(() => {
           {/* نموذج الإضافة */}
           <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-8 gap-3 items-end bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
              <div className="md:col-span-1">
-                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">الباركود</label>
+                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">الباركود</label>
                 <input 
                   required 
                   className="w-full border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg outline-none font-mono focus:border-teal-500 bg-white dark:bg-slate-900 text-sm" 
@@ -1684,7 +1687,7 @@ useEffect(() => {
                 />
              </div>
              <div className="md:col-span-2">
-                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">اسم المنتج</label>
+                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">اسم المنتج</label>
                 <input 
                   required 
                   className="w-full border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg outline-none font-bold focus:border-teal-500 bg-white dark:bg-slate-900 text-sm" 
@@ -1694,7 +1697,7 @@ useEffect(() => {
                 />
              </div>
              <div className="md:col-span-1">
-                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">التصنيف</label>
+                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">التصنيف</label>
                 <input 
                   className="w-full border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg outline-none font-bold focus:border-teal-500 bg-white dark:bg-slate-900 text-sm" 
                   value={newItem.category} 
@@ -1703,7 +1706,7 @@ useEffect(() => {
                 />
              </div>
              <div className="md:col-span-1">
-                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">الوسوم</label>
+                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">الوسوم</label>
                 <input 
                   className="w-full border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg outline-none font-bold focus:border-teal-500 bg-white dark:bg-slate-900 text-sm" 
                   value={newItem.tags?.join(', ')} 
@@ -1713,7 +1716,7 @@ useEffect(() => {
              </div>
              {appUser.permissions?.viewAllWarehouses && (
                <div className="md:col-span-1">
-                  <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">الفرع</label>
+                  <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">الفرع</label>
                   <select 
                     className="w-full border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg font-bold bg-white dark:bg-slate-900 focus:border-teal-500 outline-none text-sm" 
                     value={newItem.warehouseId} 
@@ -1724,7 +1727,7 @@ useEffect(() => {
                </div>
              )}
              <div className="md:col-span-1">
-                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">الكمية</label>
+                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">الكمية</label>
                 <input 
                   type="number" 
                   min="0" 
@@ -1736,7 +1739,7 @@ useEffect(() => {
              </div>
              <div className="md:col-span-1 flex gap-2">
                 <div className="flex-1">
-                   <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">السعر</label>
+                   <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">السعر</label>
                    <input 
                      type="number" 
                      min="0" 
@@ -1748,7 +1751,7 @@ useEffect(() => {
                 </div>
                 {canSeeCost(appUser) && (
                 <div className="w-20">
-                   <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">التكلفة</label>
+                   <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">التكلفة</label>
                    <input type="number" min="0" step="0.01" placeholder="اختياري" className="w-full border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg outline-none text-center font-bold bg-white dark:bg-slate-900 focus:border-teal-500 text-sm" value={newItem.cost} onChange={e=>setNewItem({...newItem, cost: e.target.value})} />
                 </div>
                 )}
@@ -1760,139 +1763,8 @@ useEffect(() => {
        </div>
 
        {/* قسم البحث والفلترة */}
-       <div className="bg-white dark:bg-slate-800 rounded-[1.5rem] shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-          <div className="p-4 border-b bg-slate-50 dark:bg-slate-900/50">
-            <div className="flex flex-wrap gap-3">
-              <div className="relative flex-1">
-                <Search size={16} className="absolute right-3 top-3 text-slate-400" />
-                <input 
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 pr-9 p-2.5 rounded-lg outline-none font-bold text-sm focus:border-teal-500 transition-colors" 
-                  placeholder="بحث بالسيريال أو الاسم أو التصنيف..." 
-                  value={search} 
-                  onChange={e=>setSearch(e.target.value)} 
-                  id="inventory-search"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowScanner(true)}
-                className="px-3 py-2.5 bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 rounded-lg text-sm font-bold hover:bg-teal-100 flex items-center gap-1"
-                title="مسح باركود بالكاميرا"
-              >
-                <ScanLine size={16} /> مسح
-              </button>
-              
-              <select 
-                className="border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg text-sm font-bold bg-white dark:bg-slate-900"
-                value={searchFilters.warehouse || ''}
-                onChange={e => setSearchFilters({...searchFilters, warehouse: e.target.value})}
-              >
-                <option value="">كل المخازن</option>
-                {warehouses.map(w => (
-                  <option key={w.id} value={w.id}>{w.name}</option>
-                ))}
-              </select>
-              
-              <select 
-                className="border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg text-sm font-bold bg-white dark:bg-slate-900"
-                value={searchFilters.category || ''}
-                onChange={e => setSearchFilters({...searchFilters, category: e.target.value})}
-              >
-                <option value="">كل التصنيفات</option>
-                {categories.map(cat => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
-              
-              <select 
-                className="border border-slate-200 dark:border-slate-700 p-2.5 rounded-lg text-sm font-bold bg-white dark:bg-slate-900"
-                value={selectedTags.join(',')}
-                onChange={e => setSelectedTags(e.target.value ? e.target.value.split(',') : [])}
-              >
-                <option value="">كل الوسوم</option>
-                {availableTags.map(tag => (
-                  <option key={tag} value={tag}>{tag}</option>
-                ))}
-              </select>
-              
-              <button
-                onClick={() => {
-                  setSearchFilters({});
-                  setSelectedTags([]);
-                  setSearch('');
-                }}
-                className="px-4 py-2.5 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg text-sm font-bold hover:bg-slate-200 dark:hover:bg-slate-600"
-              >
-                <RefreshCcw size={16} />
-              </button>
-              
-              {loadingData && <Loader2 className="animate-spin text-teal-500 mt-2" size={16}/>}
-            </div>
-          </div>
-
-          {/* الجدول مع Virtual Scrolling */}
-          <div className="overflow-hidden" style={{ height: '600px' }}>
-            {items.length === 0 && !loadingData ? (
-              <div className="flex flex-col items-center justify-center h-full text-slate-400">
-                <Package size={48} className="mb-3 opacity-20"/>
-                <p className="font-bold">لا توجد نتائج</p>
-              </div>
-            ) : (
-              <>
-                <div className="flex bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700 font-bold text-xs sticky top-0 z-10">
-                  {tableColumns.map((col, idx) => (
-                    <div key={idx} className="p-3" style={{ width: col.width }}>
-                      {idx === 0 && (
-                        <input 
-                          type="checkbox" 
-                          className="w-4 h-4 accent-teal-600"
-                          checked={selectedItems.size === items.length && items.length > 0}
-                          onChange={toggleSelectAll}
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <VirtualTable 
-                  data={items}
-                  columns={tableColumns}
-                  height={550}
-                  rowHeight={50}
-                />
-              </>
-            )}
-          </div>
-
-          {/* 📄 FIX: صفحات حقيقية بدل "تحميل المزيد" التراكمي */}
-          {items.length > 0 && (
-            <div className="p-3 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-700 flex-wrap gap-2">
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">
-                عرض {((currentPage - 1) * PAGE_SIZE) + 1} - {((currentPage - 1) * PAGE_SIZE) + items.length} من {totalCount.toLocaleString('ar-EG')} صنف
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => loadItems(currentPage - 1)}
-                  disabled={currentPage <= 1 || loadingData}
-                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed"
-                  title="الصفحة السابقة"
-                >
-                  <ChevronRight size={16} />
-                </button>
-                <span className="px-3 py-1.5 text-xs font-black text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg min-w-[90px] text-center">
-                  {loadingData ? <Loader2 size={12} className="animate-spin inline"/> : `صفحة ${currentPage} من ${Math.max(1, Math.ceil(totalCount / PAGE_SIZE))}`}
-                </span>
-                <button
-                  onClick={() => loadItems(currentPage + 1)}
-                  disabled={!hasMore || loadingData}
-                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed"
-                  title="الصفحة التالية"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-       </div>
+       {/* جدول الأصناف */}
+      <InventoryTable ctx={{ PAGE_SIZE, availableTags, categories, currentPage, hasMore, items, loadItems, loadingData, search, searchFilters, selectedItems, selectedTags, setSearch, setSearchFilters, setSelectedTags, setShowScanner, tableColumns, toggleSelectAll, totalCount, warehouses }} />
     </div>
   );
 }

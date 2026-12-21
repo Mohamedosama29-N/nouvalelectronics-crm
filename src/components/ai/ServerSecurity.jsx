@@ -8,7 +8,7 @@ import { showConfirm, showError, showSuccess } from '../../utils/alerts';
 
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
-const fmtDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' });
+const fmtDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
 
 export function ServerBackupsCard() {
   const [list, setList] = useState(null);
@@ -19,7 +19,7 @@ export function ServerBackupsCard() {
 
   const backupNow = async () => {
     setBusy('now');
-    try { const r = await callServerFn('backupNow'); showSuccess(`اتعملت نسخة فيها ${r.docs.toLocaleString('ar-EG')} مستند`); load(); } catch (e) { showError(e.message); }
+    try { const r = await callServerFn('backupNow'); showSuccess(`اتعملت نسخة فيها ${r.docs.toLocaleString('ar-EG-u-nu-latn')} مستند`); load(); } catch (e) { showError(e.message); }
     setBusy('');
   };
   const openDay = async (day) => {
@@ -47,7 +47,7 @@ export function ServerBackupsCard() {
     if (!open.chosen.length) return showError('اختار الجداول اللي عايز ترجّعها');
     const msg = mode === 'missing'
       ? `هيرجّع المستندات اللي اتمسحت بس من: ${open.chosen.join('، ')}. أي حاجة موجودة دلوقتي مش هتتلمس.`
-      : `⚠️ هيرجّع ${open.chosen.join('، ')} زي ما كانوا يوم ${open.day} بالظبط. أي تعديل اتعمل بعد اليوم ده على نفس المستندات هيضيع.`;
+      : `هيرجّع ${open.chosen.join('، ')} زي ما كانوا يوم ${open.day} بالظبط. أي تعديل اتعمل بعد اليوم ده على نفس المستندات هيضيع.`;
     if (!(await showConfirm('استرجاع من نسخة تلقائية', msg, 'warning', 'أيوه، استرجع'))) return;
     setBusy('restore');
     try {
@@ -68,7 +68,7 @@ export function ServerBackupsCard() {
         <div className="space-y-1">
           {list.map((s) => (
             <div key={s.day} className="flex flex-wrap items-center gap-2 border-t border-slate-100 dark:border-slate-700 pt-1 text-xs">
-              <b>{fmtDay(s.day)}</b><span className="text-slate-500">{Number(s.docs).toLocaleString('ar-EG')} مستند · {(s.bytes / 1048576).toFixed(1)} ميجا</span>
+              <b>{fmtDay(s.day)}</b><span className="text-slate-500">{Number(s.docs).toLocaleString('ar-EG-u-nu-latn')} مستند · {(s.bytes / 1048576).toFixed(1)} ميجا</span>
               <button type="button" onClick={() => openDay(s.day)} disabled={!!busy} className={`${btn} bg-slate-100 dark:bg-slate-700 mr-auto`}>{busy === s.day ? <Loader2 size={12} className="animate-spin" /> : null} فتح</button>
             </div>
           ))}
@@ -80,7 +80,7 @@ export function ServerBackupsCard() {
           <div className="flex flex-wrap gap-1.5">
             {open.collections.map((c) => {
               const on = open.chosen.includes(c.coll);
-              return <button key={c.coll} type="button" onClick={() => setOpen({ ...open, chosen: on ? open.chosen.filter((x) => x !== c.coll) : [...open.chosen, c.coll] })} className={`${btn} ${on ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-700'}`}>{c.coll} ({Number(c.n).toLocaleString('ar-EG')})</button>;
+              return <button key={c.coll} type="button" onClick={() => setOpen({ ...open, chosen: on ? open.chosen.filter((x) => x !== c.coll) : [...open.chosen, c.coll] })} className={`${btn} ${on ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-700'}`}>{c.coll} ({Number(c.n).toLocaleString('ar-EG-u-nu-latn')})</button>;
             })}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -95,6 +95,7 @@ export function ServerBackupsCard() {
   );
 }
 
+/** @param {Record<string, any>} props */
 export function TursoLoginTab({ appUser }) {
   const [emps, setEmps] = useState(null);
   const load = () => getDocs(collection(db, 'employees')).then((s) => setEmps(s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => !e.isDisabled))).catch(() => setEmps([]));
@@ -109,7 +110,7 @@ export function TursoLoginTab({ appUser }) {
       <div className={`${card} space-y-2 text-sm`}>
         <p className="font-black flex items-center gap-2"><KeyRound size={16} className="text-teal-600" /> الدخول على السيرفر (Turso)</p>
         <p className="text-xs text-slate-600 dark:text-slate-300">الدخول بقى بيتأكد منه السيرفر، والباسوردات مابتوصلش للمتصفح خالص. كل طلب للداتا بيز بيتأكد إن الموظف مسجّل ومش موقوف، وإن عنده صلاحية الحذف أو تعديل المستخدمين والإعدادات. الجلسة بتخلص بعد 24 ساعة.</p>
-        {admins.some((e) => !e.totpEnabled) && <p className="text-xs font-bold text-amber-700 bg-amber-50 dark:bg-amber-900/20 rounded-lg p-2">⚠️ فيه حساب أدمن من غير تحقق بخطوتين. فعّله من «تغيير كلمة السر» تحت في القايمة.</p>}
+        {admins.some((e) => !e.totpEnabled) && <p className="text-xs font-bold text-amber-700 bg-amber-50 dark:bg-amber-900/20 rounded-lg p-2">فيه حساب أدمن من غير تحقق بخطوتين. فعّله من «تغيير كلمة السر» تحت في القايمة.</p>}
       </div>
       <div className={`${card} space-y-1`}>
         <p className="font-black text-sm">التحقق بخطوتين للموظفين</p>

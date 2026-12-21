@@ -74,6 +74,14 @@ describe('topProductsFrom', () => {
     expect(top[0]).toMatchObject({ name: 'شاشة', qty: 3, revenue: 300 });
     expect(top.map((t) => t.name)).toEqual(['شاشة', 'كابل']);
   });
+  it('قطع الضمان والفواتير المجانية مالهاش إيراد (بس بتتعد في الكمية)', () => {
+    const top = topProductsFrom([
+      { type: 'sell', finalTotal: 0, items: [{ name: 'نتاية', serialNumber: 'N1', quantity: 2, price: 47 }] },
+      { type: 'sell', finalTotal: 100, items: [{ name: 'نتاية', serialNumber: 'N1', quantity: 1, price: 47, underWarranty: true }, { name: 'ذكر', serialNumber: 'Z1', quantity: 1, price: 100 }] },
+    ], 10, 'qty');
+    expect(top[0]).toMatchObject({ name: 'نتاية', qty: 3, revenue: 0, warrantyQty: 3 });
+    expect(top[1]).toMatchObject({ name: 'ذكر', qty: 1, revenue: 100 });
+  });
 });
 
 describe('inventory / tickets / transfers / returns / customers', () => {

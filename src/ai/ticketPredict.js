@@ -61,6 +61,7 @@ export function predictDuration(draft, analyzed = [], { minCount = 3 } = {}) {
   const model = norm(draft.deviceModel);
   const fault = norm(draft.mainFaultCode);
   const type = devType(draft);
+  /** @type {[string, (a: any) => any][]} */
   const levels = [
     ['نفس الموديل ونفس العطل', (a) => model && fault && norm(a.t.deviceModel) === model && norm(a.t.mainFaultCode) === fault],
     ['نفس العطل', (a) => fault && norm(a.t.mainFaultCode) === fault],
@@ -152,7 +153,7 @@ export function qualityCheck(draft, { openForPhone = [], now = new Date() } = {}
     const months = PERIOD_MONTHS[draft.warrantyPeriod];
     if (inv && months) {
       const end = new Date(inv); end.setMonth(end.getMonth() + months);
-      if (end < now) out.push({ level: 'warn', field: 'warrantyStatus', text: `الضمان انتهى فعلًا في ${end.toLocaleDateString('ar-EG')} — راجع حالة الضمان` });
+      if (end < now) out.push({ level: 'warn', field: 'warrantyStatus', text: `الضمان انتهى فعلًا في ${end.toLocaleDateString('ar-EG-u-nu-latn')} — راجع حالة الضمان` });
     }
   }
   if (draft.status && TICKET_TERMINAL_STATUSES.includes(draft.status)) out.push({ level: 'warn', field: 'status', text: 'التذكرة الجديدة متسجلة بحالة نهائية' });
@@ -174,7 +175,7 @@ export function riskOf(ticket, { expectedMs = null, slaHours = { high: 4, medium
   const created = toDate(ticket.createdAt);
   if (!created) return null;
   const sla = (slaHours?.[ticket.priority || 'medium'] ?? 24) * HOUR;
-  const elapsed = now - created;
+  const elapsed = +(now) - created;
   if (elapsed > sla) return { level: 'overdue', score: 1, elapsed, sla, reason: 'عدّت مهلة الـ SLA' };
   let score = elapsed / sla;
   const reasons = [];

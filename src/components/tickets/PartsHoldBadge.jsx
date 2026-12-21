@@ -3,6 +3,7 @@ import React from 'react';
 import { PARTS_HOLD_LABELS } from '../../utils/partsRequest';
 import { getPartsSourceName } from '../../utils/branch';
 
+/** @param {Record<string, any>} props */
 export function PartsHoldBadge({ hold, className = '' }) {
   const lab = hold?.status ? PARTS_HOLD_LABELS[hold.status] : null;
   if (!lab) return null;
@@ -14,6 +15,7 @@ export function PartsHoldBadge({ hold, className = '' }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 export function PartsHoldBanner({ hold }) {
   const lab = hold?.status ? PARTS_HOLD_LABELS[hold.status] : null;
   if (!lab) return null;

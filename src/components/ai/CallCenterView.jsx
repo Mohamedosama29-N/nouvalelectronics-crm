@@ -22,11 +22,12 @@ const DAY = 86400000;
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const inp = 'w-full border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500';
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors disabled:opacity-50';
-const fmt = (d) => (d ? d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const fmt = (d) => (d ? d.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const todayYmd = () => ymdLocal();
 
+/** @param {Record<string, any>} props */
 function ContactForm({ phone, name, tickets = [], appUser, onSaved, defaults = {} }) {
-  const [f, setF] = useState({ type: 'call_in', outcome: 'info', note: '', ticketId: '', followUpAt: '', ...defaults });
+  const [f, setF] = useState(/** @type {Record<string, any>} */ ({ type: 'call_in', outcome: 'info', note: '', ticketId: '', followUpAt: '', ...defaults }));
   const [saving, setSaving] = useState(false);
   const save = async () => {
     if (!f.note.trim() && f.outcome !== 'no_answer') { showError('اكتب ملخص التواصل'); return; }
@@ -66,6 +67,7 @@ function ContactForm({ phone, name, tickets = [], appUser, onSaved, defaults = {
 }
 
 // (9) مزاج العميل من سجل التواصل والتذاكر والتقييمات
+/** @param {Record<string, any>} props */
 function MoodBadge({ data }) {
   const mood = useMemo(() => customerMood({ logs: data.logs, tickets: data.tickets }), [data]);
   const m = MOODS[mood.label];
@@ -73,12 +75,13 @@ function MoodBadge({ data }) {
   return <span title={mood.reasons.join('\n')} className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${m.cls}`}>{m.emoji} {m.label}{mood.escalate ? ' · خطر تصعيد' : ''}</span>;
 }
 
+/** @param {Record<string, any>} props */
 function CallTab({ appUser, systemSettings, preset }) {
   const [phoneIn, setPhoneIn] = useState('');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [triageDevice, setTriageDevice] = useState('');
-  const [checked, setChecked] = useState({});
+  const [checked, setChecked] = useState(/** @type {Record<string, any>} */ ({}));
   const [extraQs, setExtraQs] = useState([]);
   const [aiBusy, setAiBusy] = useState(false);
   const aiOn = isAIFeatureOn(systemSettings, 'tickets');
@@ -114,7 +117,7 @@ function CallTab({ appUser, systemSettings, preset }) {
   const devices = useMemo(() => (data ? customerDevices(data.tickets, data.sales) : []), [data]);
   const triage = useMemo(() => triageQuestions(triageDevice), [triageDevice]);
   const openTickets = data ? data.tickets.filter((t) => !TICKET_TERMINAL_STATUSES.includes(t.status)) : [];
-  const triageNotes = () => [...triage.questions, ...extraQs].filter((q) => checked[q] !== undefined && checked[q] !== '').map((q) => `• ${q} ${checked[q] === true ? '✓' : checked[q]}`).join('\n');
+  const triageNotes = () => [...triage.questions, ...extraQs].filter((q) => checked[q] !== undefined && checked[q] !== '').map((q) => `• ${q} ${checked[q] === true ? '' : checked[q]}`).join('\n');
 
   const moreQuestions = async () => {
     setAiBusy(true);
@@ -174,7 +177,7 @@ function CallTab({ appUser, systemSettings, preset }) {
                           {t.ticketNumber} · {statusLabel(t.status)} · {fmt(t.created)}
                         </button>
                       ))}
-                      <button type="button" onClick={() => setTriageDevice(d.device)} className="mt-1 text-[10px] text-violet-600 hover:underline">أسئلة الفحص للجهاز ده</button>
+                      <button type="button" onClick={() => setTriageDevice(d.device)} className="mt-1 text-[11px] text-violet-600 hover:underline">أسئلة الفحص للجهاز ده</button>
                     </div>
                   );
                 })}
@@ -194,7 +197,7 @@ function CallTab({ appUser, systemSettings, preset }) {
                 ))}
               </div>
               {aiOn && <button type="button" onClick={moreQuestions} disabled={aiBusy} className="mt-2 flex items-center gap-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 hover:underline disabled:opacity-50">{aiBusy ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} أسئلة إضافية بالذكاء الاصطناعي</button>}
-              <p className="text-[10px] text-slate-400 mt-2">الإجابات بتتنقل لملاحظات التذكرة لما تدوس "تذكرة جديدة".</p>
+              <p className="text-[11px] text-slate-400 mt-2">الإجابات بتتنقل لملاحظات التذكرة لما تدوس "تذكرة جديدة".</p>
             </div>
           </div>
 
@@ -211,7 +214,7 @@ function CallTab({ appUser, systemSettings, preset }) {
                   <div key={l.id} className="text-xs border-r-2 border-teal-400 pr-2">
                     <p className="font-bold text-slate-700 dark:text-slate-200">{labelOf(CONTACT_TYPES, l.type)} · {labelOf(CONTACT_OUTCOMES, l.outcome)}</p>
                     {l.note && <p className="text-slate-600 dark:text-slate-300">{l.note}</p>}
-                    <p className="text-[10px] text-slate-400">{fmt(toDate(l.at))} · {l.by}{l.ticketNumber ? ` · ${l.ticketNumber}` : ''}{l.followUpAt && !l.followUpDone ? ` · متابعة ${l.followUpAt}` : ''}</p>
+                    <p className="text-[11px] text-slate-400">{fmt(toDate(l.at))} · {l.by}{l.ticketNumber ? ` · ${l.ticketNumber}` : ''}{l.followUpAt && !l.followUpDone ? ` · متابعة ${l.followUpAt}` : ''}</p>
                   </div>
                 ))}
               </div>
@@ -223,6 +226,7 @@ function CallTab({ appUser, systemSettings, preset }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 function FollowUpTab({ appUser, systemSettings }) {
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
   const own = appUser?.assignedWarehouseId || 'main';
@@ -230,7 +234,7 @@ function FollowUpTab({ appUser, systemSettings }) {
   const [loading, setLoading] = useState(false);
   const [skip, setSkip] = useState(new Set());
   const [openForm, setOpenForm] = useState(null);
-  const [scores, setScores] = useState({});
+  const [scores, setScores] = useState(/** @type {Record<string, any>} */ ({}));
 
   const load = async () => {
     setLoading(true);
@@ -274,7 +278,7 @@ function FollowUpTab({ appUser, systemSettings }) {
         <p className="text-sm text-slate-600 dark:text-slate-300">عملاء استلموا أجهزتهم من 2 لـ 10 أيام ولسه محدش كلّمهم. التقييم بيتحفظ في التذكرة وبيظهر في "رضا العملاء".</p>
         <button type="button" onClick={load} disabled={loading} className={`${btn} bg-teal-600 text-white`}>{loading ? <Loader2 size={14} className="animate-spin" /> : <HeartHandshake size={14} />} {list ? 'تحديث' : 'اعرض القائمة'}</button>
       </div>
-      {list && !queue.length && <p className="text-sm text-slate-400 text-center p-6">مفيش متابعات مستنية 👌</p>}
+      {list && !queue.length && <p className="text-sm text-slate-400 text-center p-6">مفيش متابعات مستنية </p>}
       {queue.map(({ ticket: t, daysSince }) => (
         <div key={t.id} className={`${card} anim-up`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -311,6 +315,7 @@ function FollowUpTab({ appUser, systemSettings }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 function RemindersTab({ appUser, systemSettings }) {
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
   const own = appUser?.assignedWarehouseId || 'main';
@@ -354,6 +359,7 @@ function RemindersTab({ appUser, systemSettings }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 function LogTab({ appUser }) {
   const seeAll = appUser?.role === 'admin' || appUser?.permissions?.viewAllWarehouses;
   const own = appUser?.assignedWarehouseId || 'main';
@@ -386,7 +392,7 @@ function LogTab({ appUser }) {
           {due.map((l) => (
             <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 text-xs py-1.5 border-b border-amber-100 dark:border-amber-900/40">
               <span><b>{l.customerName || l.customerPhone}</b> · {l.note} · <span className="text-slate-500">{l.followUpAt}</span></span>
-              <span className="flex gap-2"><a href={`tel:${l.customerPhone}`} className="text-teal-700 font-bold">اتصال</a><button type="button" onClick={() => markDone(l)} className="text-emerald-700 font-bold">تم ✓</button></span>
+              <span className="flex gap-2"><a href={`tel:${l.customerPhone}`} className="text-teal-700 font-bold">اتصال</a><button type="button" onClick={() => markDone(l)} className="text-emerald-700 font-bold">تم </button></span>
             </div>
           ))}
         </div>
@@ -398,7 +404,7 @@ function LogTab({ appUser }) {
             <div key={l.id} className="text-xs py-2 border-b border-slate-50 dark:border-slate-700/60">
               <p><b>{l.customerName || l.customerPhone}</b> · {labelOf(CONTACT_TYPES, l.type)} · <span className="text-teal-700">{labelOf(CONTACT_OUTCOMES, l.outcome)}</span> {l.ticketNumber && <button type="button" onClick={() => requestNavigation('tickets', { kind: 'ticket', id: l.ticketId })} className="text-teal-700 hover:underline">· {l.ticketNumber}</button>}</p>
               {l.note && <p className="text-slate-600 dark:text-slate-300">{l.note}</p>}
-              <p className="text-[10px] text-slate-400">{fmt(toDate(l.at))} · {l.by}</p>
+              <p className="text-[11px] text-slate-400">{fmt(toDate(l.at))} · {l.by}</p>
             </div>
           ))}
         </div>
@@ -407,9 +413,11 @@ function LogTab({ appUser }) {
   );
 }
 
+/** @type {any[][]} */
 const TABS = [['call', 'مكالمة', <PhoneCall size={14} key="i" />], ['requests', 'طلبات الحجز أونلاين', <Inbox size={14} key="i" />], ['complaints', 'الشكاوى والتصعيد', <Megaphone size={14} key="i" />], ['followup', 'متابعة بعد التسليم', <HeartHandshake size={14} key="i" />], ['reminders', 'صيانة دورية وضمان', <CalendarClock size={14} key="i" />], ['log', 'سجل التواصل', <History size={14} key="i" />]];
 
 // ☎️ شاشة الكول سنتر
+/** @param {Record<string, any>} props */
 export function CallCenterView({ appUser, systemSettings }) {
   const [tab, setTab] = useState('call');
   const [preset, setPreset] = useState(null);

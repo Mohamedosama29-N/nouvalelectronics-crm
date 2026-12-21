@@ -15,10 +15,12 @@ import { EGYPT_GOVERNORATES } from '../../constants/misc';
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const inp = 'w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500';
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
+/** @param {Record<string, any>} props */
 const F = ({ label, children, className = '' }) => <label className={`flex flex-col gap-1 text-[11px] text-slate-500 ${className}`}>{label}{children}</label>;
 const DAYS = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
 
 // ---------------------------------------------------------------- (33) الزيارات المنزلية
+/** @param {Record<string, any>} props */
 function VisitsTab({ appUser, systemSettings, prefill, clearPrefill }) {
   const technicians = systemSettings?.technicians || [];
   const [items, setItems] = useState(null);
@@ -81,7 +83,7 @@ function VisitsTab({ appUser, systemSettings, prefill, clearPrefill }) {
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
         {days.map((d) => (
           <div key={d.key} className={card}>
-            <p className="text-sm font-black text-slate-700 dark:text-slate-200 mb-2">{DAYS[d.date.getDay()]} {d.date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })} {d.key === ymd() && <span className="text-[10px] text-teal-600">(النهارده)</span>} <span className="text-xs font-normal text-slate-400">· {d.visits.length}</span></p>
+            <p className="text-sm font-black text-slate-700 dark:text-slate-200 mb-2">{DAYS[d.date.getDay()]} {d.date.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' })} {d.key === ymd() && <span className="text-[11px] text-teal-600">(النهارده)</span>} <span className="text-xs font-normal text-slate-400">· {d.visits.length}</span></p>
             {!d.visits.length && <p className="text-xs text-slate-300">—</p>}
             {d.visits.map((v) => {
               const wa = whatsappLink(v.phone, visitConfirmMessage(v, systemSettings?.storeName));
@@ -107,6 +109,7 @@ function VisitsTab({ appUser, systemSettings, prefill, clearPrefill }) {
 }
 
 // ---------------------------------------------------------------- (39) قوالب الأعطال
+/** @param {Record<string, any>} props */
 function TemplatesTab({ appUser }) {
   const [items, setItems] = useState(null);
   const [form, setForm] = useState(null);
@@ -167,7 +170,7 @@ function TemplatesTab({ appUser }) {
             {list.map((t) => (
               <tr key={t.id} className="text-xs">
                 <td className="p-2">{t.model || 'كل الموديلات'}</td><td className="p-2 font-bold">{t.faultCode}</td><td className="p-2">{t.faultDescription}</td>
-                <td className="p-2">{t.cost ? `${Number(t.cost).toLocaleString()} ج` : '—'}</td><td className="p-2">{t.duration || '—'}</td><td className="p-2">{(t.parts || []).join('، ') || '—'}</td>
+                <td className="p-2">{t.cost ? `${Number(t.cost).toLocaleString('en-US')} ج` : '—'}</td><td className="p-2">{t.duration || '—'}</td><td className="p-2">{(t.parts || []).join('، ') || '—'}</td>
                 <td className="p-2 flex gap-2"><button type="button" onClick={() => setForm({ ...t, parts: (t.parts || []).join('، ') })} className="text-teal-700 font-bold">تعديل</button><button type="button" aria-label="حذف القالب" onClick={() => remove(t)} className="text-rose-600"><Trash2 size={12} /></button></td>
               </tr>
             ))}
@@ -180,6 +183,7 @@ function TemplatesTab({ appUser }) {
 }
 
 // ---------------------------------------------------------------- (41) تقرير الحضور
+/** @param {Record<string, any>} props */
 function AttendanceTab({ appUser, systemSettings }) {
   const shift = useMemo(() => ({ ...DEFAULT_SHIFT, ...(systemSettings?.attendance || {}) }), [systemSettings]);
   const now = new Date();
@@ -204,7 +208,7 @@ function AttendanceTab({ appUser, systemSettings }) {
         <F label="من"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inp} /></F>
         <F label="إلى"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inp} /></F>
         <button type="button" onClick={load} disabled={busy} className={`${btn} bg-teal-600 text-white`}>{busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} اعرض</button>
-        {recs?.length > 0 && <button type="button" onClick={() => exportToExcel(recs.map((r) => { const i = attendanceInfo(r, shift); const tt = (v) => (v?.toDate ? v.toDate() : v ? new Date(v) : null)?.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) || ''; return { 'الموظف': r.name, 'اليوم': r.date, 'دخول': tt(r.checkIn), 'خروج': tt(r.checkOut), 'تأخير (دقيقة)': i.late, 'ساعات الشغل': i.workedMin ? +(i.workedMin / 60).toFixed(2) : '' }; }), `Attendance_${from}_${to}`, 'الحضور')} className={`${btn} bg-slate-100 dark:bg-slate-700`}>Excel</button>}
+        {recs?.length > 0 && <button type="button" onClick={() => exportToExcel(recs.map((r) => { const i = attendanceInfo(r, shift); const tt = (v) => (v?.toDate ? v.toDate() : v ? new Date(v) : null)?.toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }) || ''; return { 'الموظف': r.name, 'اليوم': r.date, 'دخول': tt(r.checkIn), 'خروج': tt(r.checkOut), 'تأخير (دقيقة)': i.late, 'ساعات الشغل': i.workedMin ? +(i.workedMin / 60).toFixed(2) : '' }; }), `Attendance_${from}_${to}`, 'الحضور')} className={`${btn} bg-slate-100 dark:bg-slate-700`}>Excel</button>}
         <p className="text-[11px] text-slate-400 mr-auto">الدوام {shift.start} – {shift.end} · سماح {shift.grace} دقيقة (من الإعدادات)</p>
       </div>
       {recs && (
@@ -222,9 +226,11 @@ function AttendanceTab({ appUser, systemSettings }) {
   );
 }
 
+/** @type {any[][]} */
 const TABS = [['visits', 'الزيارات المنزلية', <MapPin size={14} key="i" />], ['templates', 'قوالب الأعطال', <BookOpen size={14} key="i" />], ['attendance', 'الحضور والانصراف', <Clock size={14} key="i" />]];
 
 // 👷 الفنيين والزيارات
+/** @param {Record<string, any>} props */
 export function TechHub({ appUser, systemSettings }) {
   const [tab, setTab] = useState('visits');
   const [prefill, setPrefill] = useState(null);

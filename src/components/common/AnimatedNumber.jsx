@@ -2,13 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 
 // 🔢 رقم بيعد من القيمة السابقة للجديدة بحركة ناعمة (count-up).
 // لو المستخدم مفعّل "تقليل الحركة" في النظام بيعرض الرقم النهائي على طول.
-const defaultFormat = (n) => Math.round(n).toLocaleString();
+const defaultFormat = (n) => Math.round(n).toLocaleString('en-US');
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   !!window.matchMedia &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** @param {Record<string, any>} props */
 export function AnimatedNumber({ value, duration = 700, format = defaultFormat, suffix = '', className = '' }) {
   const target = Number.isFinite(Number(value)) ? Number(value) : 0;
   const [display, setDisplay] = useState(0);

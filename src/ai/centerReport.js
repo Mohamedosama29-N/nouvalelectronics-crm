@@ -10,7 +10,7 @@ const money = (v) => `${Math.round(n(v)).toLocaleString('en-US')} ج`;
 const pct = (v) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
 
 export const monthRange = (ym) => { const [y, m] = String(ym).split('-').map(Number); return { from: new Date(y, m - 1, 1), to: new Date(y, m, 1) }; };
-export const monthLabel = (ym) => { const { from } = monthRange(ym); return from.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' }); };
+export const monthLabel = (ym) => { const { from } = monthRange(ym); return from.toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' }); };
 
 export function buildCentersMonthlyReport({ month, tickets = [], openTickets = [], claims = [], settlements = [], centers = [], slaHours }) {
   const { from, to } = monthRange(month);
@@ -57,7 +57,7 @@ export function buildCentersReportHtml(rep, { company = '', perCenterPages = tru
 header{display:flex;justify-content:space-between;border-bottom:3px solid #0d9488;padding-bottom:8px;margin-bottom:12px}table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #e2e8f0;padding:5px;text-align:right}th{background:#f1f5f9;width:auto}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}.kpis div{border:1px solid #e2e8f0;border-radius:8px;padding:6px}.kpis b{display:block;font-size:15px}small{color:#64748b}.bad{color:#be123c}
 .tot{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.tot div{background:#f0fdfa;border-radius:8px;padding:6px}.tot b{display:block;font-size:15px}.pg{page-break-before:always}.sign{display:flex;justify-content:space-between;margin-top:40px}@media print{button{display:none}}</style></head>
-<body><header><div><h1>${esc(company || 'تقرير مراكز الصيانة')}</h1><small>تقرير أداء ومستحقات مراكز الصيانة — ${esc(rep.label)}</small></div><small>اتطبع ${rep.generatedAt.toLocaleDateString('ar-EG')}</small></header>
+<body><header><div><h1>${esc(company || 'تقرير مراكز الصيانة')}</h1><small>تقرير أداء ومستحقات مراكز الصيانة — ${esc(rep.label)}</small></div><small>اتطبع ${rep.generatedAt.toLocaleDateString('ar-EG-u-nu-latn')}</small></header>
 <div class="tot"><div><small>تذاكر اتستلمت</small><b>${t.created}</b></div><div><small>اتصلحت</small><b>${t.completed}</b></div><div><small>مفتوحة (متأخرة)</small><b>${t.open} (${t.overdue})</b></div><div><small>مستحقات / اتدفع</small><b>${money(t.due)} / ${money(t.paid)}</b></div></div>
 <table><thead><tr><th>#</th><th>المركز</th><th>الدرجة</th><th>استلم</th><th>خلّص</th><th>مفتوح</th><th>متوسط الإصلاح</th><th>SLA</th><th>رجع</th><th>الرضا</th><th>المستحق</th><th>المتبقي</th></tr></thead><tbody>${sum || '<tr><td colspan="12">مفيش بيانات للشهر ده</td></tr>'}</tbody></table>
 <p><small>الدرجة من 100: الالتزام بالـ SLA 35 + السرعة 25 + عدم رجوع العطل 20 + رضا العملاء 20. مطالبات المصنع: ${t.claims} مطالبة بقيمة ${money(t.claimsAmount)}.</small></p>

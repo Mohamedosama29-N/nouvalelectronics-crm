@@ -20,8 +20,8 @@ const inp = 'border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
 const th = 'p-2 text-[11px] text-slate-500 font-bold text-right';
 const td = 'p-2 text-xs';
-const money = (v) => `${Math.round(Number(v) || 0).toLocaleString()} ج`;
-const fmt = (d) => (d ? d.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+const money = (v) => `${Math.round(Number(v) || 0).toLocaleString('en-US')} ج`;
+const fmt = (d) => (d ? d.toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 const isAdmin = (u) => u?.role === 'admin';
 const canManage = (u) => isAdmin(u) || u?.role === 'main_warehouse_manager';
 const me = (u) => u?.name || u?.email || 'موظف';
@@ -48,11 +48,12 @@ const findInventory = async (serial, warehouseId) => {
 };
 
 // ================================================================ (48) الموردين وأوامر الشراء
+/** @param {Record<string, any>} props */
 function SuppliersTab({ appUser, warehouses, draft, onDraftUsed, onLabels }) {
   const [suppliers, setSuppliers] = useState(null);
   const [pos, setPos] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [newSup, setNewSup] = useState({ name: '', phone: '', notes: '' });
+  const [newSup, setNewSup] = useState(/** @type {Record<string, any>} */ ({ name: '', phone: '', notes: '' }));
   const [form, setForm] = useState(null);
   const [receiving, setReceiving] = useState(null);
   const [payFor, setPayFor] = useState(null);
@@ -234,9 +235,9 @@ function SuppliersTab({ appUser, warehouses, draft, onDraftUsed, onLabels }) {
             {(pos || []).length === 0 && <tr><td colSpan={8} className="p-6 text-center text-slate-400 text-xs">مفيش أوامر شراء لسه</td></tr>}
             {(pos || []).map((po) => (
               <tr key={po.id} className="border-t border-slate-100 dark:border-slate-700 align-top">
-                <td className={`${td} font-mono font-bold`}>{po.poNumber}<div className="text-[10px] text-slate-400 font-sans">{fmt(toDate(po.createdAt))}</div></td>
+                <td className={`${td} font-mono font-bold`}>{po.poNumber}<div className="text-[11px] text-slate-400 font-sans">{fmt(toDate(po.createdAt))}</div></td>
                 <td className={td}>{po.supplierName}</td><td className={td}>{whName(po.warehouseId)}</td>
-                <td className={td}>{money(poTotal(po))}<div className="text-[10px] text-slate-400">{(po.items || []).length} صنف</div></td>
+                <td className={td}>{money(poTotal(po))}<div className="text-[11px] text-slate-400">{(po.items || []).length} صنف</div></td>
                 <td className={td}>{money(poReceivedValue(po))}</td><td className={td}>{money(poPaid(po))}</td>
                 <td className={td}><span className={`px-2 py-0.5 rounded-lg font-bold ${po.status === 'received' ? 'bg-emerald-100 text-emerald-700' : po.status === 'cancelled' ? 'bg-slate-100 text-slate-500' : po.status === 'partial' ? 'bg-amber-100 text-amber-700' : 'bg-sky-100 text-sky-700'}`}>{PO_STATUS[po.status] || po.status}</span></td>
                 <td className={`${td} flex flex-wrap gap-1`}>
@@ -284,6 +285,7 @@ function SuppliersTab({ appUser, warehouses, draft, onDraftUsed, onLabels }) {
 }
 
 // ================================================================ (49) الجرد
+/** @param {Record<string, any>} props */
 function CountTab({ appUser, warehouses }) {
   const [counts, setCounts] = useState(null);
   const [active, setActive] = useState(null);
@@ -396,7 +398,7 @@ function CountTab({ appUser, warehouses }) {
             {isAdmin(appUser) && <button type="button" onClick={apply} disabled={busy || !sum.mismatched} className={`${btn} bg-teal-600 text-white`}><CheckCircle2 size={14} /> تطبيق التسوية</button>}
           </div>
         </div>
-        <form onSubmit={bump} className="flex gap-2"><input ref={scanRef} autoFocus className={`${inp} flex-1 font-mono`} dir="ltr" placeholder="امسح الباركود (كل مسحة = +1)" aria-label="مسح باركود الجرد" value={scan} onChange={(e) => setScan(e.target.value)} /><button type="submit" className={`${btn} bg-teal-600 text-white`}>+1</button><button type="button" onClick={() => setCam(true)} className={`${btn} bg-slate-800 text-white`}>📷 كاميرا</button></form>
+        <form onSubmit={bump} className="flex gap-2"><input ref={scanRef} autoFocus className={`${inp} flex-1 font-mono`} dir="ltr" placeholder="امسح الباركود (كل مسحة = +1)" aria-label="مسح باركود الجرد" value={scan} onChange={(e) => setScan(e.target.value)} /><button type="submit" className={`${btn} bg-teal-600 text-white`}>+1</button><button type="button" onClick={() => setCam(true)} className={`${btn} bg-slate-800 text-white`}>كاميرا</button></form>
         {/* 📱 جرد بكاميرا الموبايل: كل مسحة = +1 والكاميرا بتفضل مفتوحة */}
         {cam && <BarcodeScannerModal onDetected={(code) => { bump(null, code); setCam(false); setTimeout(() => setCam(true), 700); }} onClose={() => setCam(false)} />}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-xs">
@@ -443,10 +445,11 @@ const loadShiftTxs = async (shift) => {
   return [...sales, ...paid.filter((t) => !ids.has(t.id)), ...ticketPays];
 };
 
+/** @param {Record<string, any>} props */
 function ShiftTab({ appUser }) {
   const [shift, reload] = useMyShift(appUser);
   const [opening, setOpening] = useState('');
-  const [move, setMove] = useState({ kind: 'out', amount: '', note: '' });
+  const [move, setMove] = useState(/** @type {Record<string, any>} */ ({ kind: 'out', amount: '', note: '' }));
   const [calc, setCalc] = useState(null);
   const [counted, setCounted] = useState('');
   const [history, setHistory] = useState(null);
@@ -504,7 +507,7 @@ function ShiftTab({ appUser }) {
             <input className={`${inp} flex-1 min-w-40`} placeholder="السبب (مثلاً: بنزين، فكة...)" value={move.note} onChange={(e) => setMove({ ...move, note: e.target.value })} />
             <button type="button" onClick={addMove} className={`${btn} bg-slate-800 text-white`}><Plus size={14} /> سجّل</button>
           </div>
-          {[...(shift.cashIn || []).map((x) => ({ ...x, in: true })), ...(shift.cashOut || [])].map((x, i) => <p key={i} className="text-xs text-slate-500">{x.in ? '⬆️ إيداع' : '⬇️ مصروف'} {money(x.amount)} — {x.note}</p>)}
+          {[...(shift.cashIn || []).map((x) => ({ ...x, in: true })), ...(shift.cashOut || [])].map((x, i) => <p key={i} className="text-xs text-slate-500">{x.in ? 'إيداع' : '⬇مصروف'} {money(x.amount)} — {x.note}</p>)}
           <div className="flex flex-wrap gap-2 items-end border-t border-slate-100 dark:border-slate-700 pt-3">
             <button type="button" onClick={compute} disabled={busy} className={`${btn} bg-slate-100 dark:bg-slate-700`}><RefreshCw size={14} className={busy ? 'animate-spin' : ''} /> احسب المتوقع</button>
             <label className="text-xs font-bold">الكاش الموجود فعلاً<input type="number" min="0" className={`${inp} block mt-1`} value={counted} onChange={(e) => setCounted(e.target.value)} /></label>
@@ -534,6 +537,7 @@ function ShiftTab({ appUser }) {
 }
 
 // ================================================================ (51) كشف حساب العميل
+/** @param {Record<string, any>} props */
 function StatementTab({ systemSettings, preset }) {
   const [phone, setPhone] = useState(preset || '');
   const [from, setFrom] = useState('');
@@ -593,7 +597,7 @@ function StatementTab({ systemSettings, preset }) {
           </div>
           <table className="w-full"><thead><tr><th className={th}>التاريخ</th><th className={th}>النوع</th><th className={th}>المرجع</th><th className={th}>البيان</th><th className={th}>القيمة</th><th className={th}>المدفوع</th><th className={th}>المتبقي</th></tr></thead>
             <tbody>{statement.rows.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-xs text-slate-400">مفيش معاملات في الفترة دي</td></tr>}
-              {statement.rows.map((r, i) => <tr key={i} className="border-t border-slate-100 dark:border-slate-700"><td className={td}>{r.date ? r.date.toLocaleDateString('ar-EG') : '—'}</td><td className={td}>{r.kind}</td><td className={`${td} font-mono`}>{r.ref}</td><td className={td}>{r.desc}</td><td className={td}>{money(r.amount)}</td><td className={td}>{money(r.paid)}</td><td className={`${td} ${r.remaining > 0 ? 'text-rose-600 font-bold' : ''}`}>{money(r.remaining)}</td></tr>)}
+              {statement.rows.map((r, i) => <tr key={i} className="border-t border-slate-100 dark:border-slate-700"><td className={td}>{r.date ? r.date.toLocaleDateString('ar-EG-u-nu-latn') : '—'}</td><td className={td}>{r.kind}</td><td className={`${td} font-mono`}>{r.ref}</td><td className={td}>{r.desc}</td><td className={td}>{money(r.amount)}</td><td className={td}>{money(r.paid)}</td><td className={`${td} ${r.remaining > 0 ? 'text-rose-600 font-bold' : ''}`}>{money(r.remaining)}</td></tr>)}
             </tbody></table>
         </div>
       )}
@@ -602,6 +606,7 @@ function StatementTab({ systemSettings, preset }) {
 }
 
 // ================================================================ (52) الأرباح والهامش
+/** @param {Record<string, any>} props */
 function MarginTab({ appUser, warehouses }) {
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(todayStr());
@@ -657,6 +662,7 @@ function MarginTab({ appUser, warehouses }) {
 }
 
 // ================================================================ (53) ملصقات الباركود
+/** @param {Record<string, any>} props */
 function LabelsTab({ appUser, systemSettings, preset }) {
   const [items, setItems] = useState([]);
   const [code, setCode] = useState('');
@@ -705,6 +711,7 @@ function LabelsTab({ appUser, systemSettings, preset }) {
   );
 }
 
+/** @type {any[][]} */
 const TABS = [
   ['suppliers', 'الموردين وأوامر الشراء', <Truck size={14} key="i" />],
   ['count', 'الجرد', <ClipboardCheck size={14} key="i" />],
@@ -715,6 +722,7 @@ const TABS = [
 ];
 
 // 💰 المشتريات والمخزون والحسابات
+/** @param {Record<string, any>} props */
 export function AccountsHub({ appUser, systemSettings }) {
   const [tab, setTab] = useState('suppliers');
   const [poDraft, setPoDraft] = useState(null);

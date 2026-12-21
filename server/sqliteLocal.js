@@ -30,7 +30,8 @@ export function createLocalClient(file = ':memory:') {
     },
     /** ⚡ كل الجمل في transaction واحدة (نفس atomic في turso.js). الخطأ بيرجع معاه رقم الجملة (step) */
     async atomic(stmts) {
-      let release; const prev = locked; locked = new Promise((r) => { release = r; }); await prev;
+      /** @type {() => void} */
+      let release = () => {}; const prev = locked; locked = new Promise((r) => { release = r; }); await prev;
       try {
         db.exec('BEGIN IMMEDIATE');
         const out = [];
@@ -38,7 +39,7 @@ export function createLocalClient(file = ':memory:') {
           const x = norm(stmts[i]);
           try { out.push(run(x.sql, x.args)); } catch (e) {
             try { db.exec('ROLLBACK'); } catch { /* */ }
-            const err = new Error(e.message); err.step = i; throw err;
+            const err = /** @type {Error & { step?: number }} */ (new Error(e.message)); err.step = i; throw err;
           }
         }
         db.exec('COMMIT');

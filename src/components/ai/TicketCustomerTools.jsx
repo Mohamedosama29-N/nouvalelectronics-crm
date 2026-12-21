@@ -10,6 +10,7 @@ import { showError, showSuccess } from '../../utils/alerts';
 import { requestNavigation } from '../../utils/appEvents';
 
 // 🧾 أدوات العميل جوه التذكرة: إيصال استلام بـ QR، رابط التتبع، ورد مقترح على رسالته
+/** @param {Record<string, any>} props */
 export function TicketCustomerTools({ ticket, systemSettings, warehouseMap = {}, onTokenCreated }) {
   const [busy, setBusy] = useState('');
   const [link, setLink] = useState(ticket?.trackToken ? trackUrlFor(ticket.trackToken) : '');

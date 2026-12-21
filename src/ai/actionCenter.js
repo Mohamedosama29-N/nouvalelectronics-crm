@@ -11,6 +11,7 @@ const ageDays = (t, now) => {
 const tRec = (t, extra = '') => ({ id: t.id, label: `${t.ticketNumber || 'تذكرة'} · ${t.customerName || ''}${extra ? ` · ${extra}` : ''}` });
 const oldestFirst = (now) => (a, b) => ageDays(b, now) - ageDays(a, now);
 
+/** @param {Record<string, any>} [data] @param {Record<string, any>} [perms] */
 export function buildActionItems({ tickets = [], transfers = [], returns = [], transactions = [], lowStock = [], isOverdue = () => false, atRisk = [], now = new Date() } = {}, perms = {}) {
   const items = [];
   const open = tickets.filter((t) => !TICKET_TERMINAL_STATUSES.includes(t.status));
@@ -47,7 +48,7 @@ export function buildActionItems({ tickets = [], transfers = [], returns = [], t
     const unpaid = transactions.filter((t) => isSale(t) && (t.paymentStatus === 'partial' || Number(t.remaining) > 0.01));
     if (unpaid.length) {
       const due = unpaid.reduce((s, t) => s + (Number(t.remaining) || Math.max(0, amountOf(t) - (Number(t.totalPaid) || 0))), 0);
-      items.push({ id: 'unpaid', level: 'info', title: 'فواتير عليها فلوس متبقية (آخر 34 يوم)', count: unpaid.length, hint: `إجمالي المتبقي ${Math.round(due).toLocaleString()} ج`, action: { view: 'invoices' } });
+      items.push({ id: 'unpaid', level: 'info', title: 'فواتير عليها فلوس متبقية (آخر 34 يوم)', count: unpaid.length, hint: `إجمالي المتبقي ${Math.round(due).toLocaleString('en-US')} ج`, action: { view: 'invoices' } });
     }
   }
   if (perms.lowStock && lowStock.length) {

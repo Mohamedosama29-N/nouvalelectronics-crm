@@ -164,7 +164,7 @@ export const MOODS = {
 export function customerMood({ logs = [], tickets = [], now = new Date(), slaDays = 7 } = {}) {
   let sum = 0; let wsum = 0; const reasons = []; let escalate = false;
   const add = (score, at, reason, w = 1) => {
-    const age = at ? Math.max(0, (now - at) / DAY) : 30;
+    const age = at ? Math.max(0, (+(+(now) - at)) / DAY) : 30;
     const weight = w * 0.5 ** (age / 30);
     sum += score * weight; wsum += weight;
     if (reason) reasons.push({ reason, age: Math.round(age) });
@@ -185,7 +185,7 @@ export function customerMood({ logs = [], tickets = [], now = new Date(), slaDay
     if (s.label !== 'neutral') add(s.score, toDate(t.updatedAt) || created, s.label === 'happy' ? null : `في ${t.ticketNumber}: ${s.hits.slice(0, 3).join('، ')}`);
     if (s.escalate) escalate = true;
     const open = !TICKET_TERMINAL_STATUSES.includes(t.status);
-    if (open && created && (now - created) / DAY > slaDays) add(-0.5, now, `تذكرة ${t.ticketNumber || ''} مفتوحة من ${Math.round((now - created) / DAY)} يوم`, 1);
+    if (open && created && (+(+(now) - created)) / DAY > slaDays) add(-0.5, now, `تذكرة ${t.ticketNumber || ''} مفتوحة من ${Math.round((+(+(now) - created)) / DAY)} يوم`, 1);
   });
   const serials = tickets.map((t) => norm(t.deviceSerial)).filter((s) => s.length >= 4);
   const repeats = serials.length - new Set(serials).size;
@@ -217,12 +217,12 @@ export function fraudSignals(t, { pool = [], salesBySerial = new Map(), registry
   let end = null;
   if (sale?.endDate) end = new Date(`${String(sale.endDate).slice(0, 10)}T23:59:59`);
   else if (reg?.purchaseDate && n(reg.months)) { end = new Date(`${String(reg.purchaseDate).slice(0, 10)}T23:59:59`); end.setMonth(end.getMonth() + n(reg.months)); }
-  if (end && end < created) add(35, `الضمان انتهى ${end.toLocaleDateString('ar-EG')} قبل فتح التذكرة`);
+  if (end && end < created) add(35, `الضمان انتهى ${end.toLocaleDateString('ar-EG-u-nu-latn')} قبل فتح التذكرة`);
   const inv = t.invoiceDate ? new Date(`${String(t.invoiceDate).slice(0, 10)}T00:00:00`) : null;
   if (inv && !Number.isNaN(inv.getTime())) {
     if (inv > created) add(25, 'تاريخ الفاتورة بعد تاريخ فتح التذكرة');
     const real = sale?.date || (reg?.purchaseDate ? new Date(`${String(reg.purchaseDate).slice(0, 10)}T00:00:00`) : null);
-    if (real && Math.abs(inv - real) / DAY > 7) add(20, `تاريخ الفاتورة المكتوب (${t.invoiceDate}) مختلف عن تاريخ الشراء الحقيقي (${real.toLocaleDateString('ar-EG')})`);
+    if (real && Math.abs(+(inv) - real) / DAY > 7) add(20, `تاريخ الفاتورة المكتوب (${t.invoiceDate}) مختلف عن تاريخ الشراء الحقيقي (${real.toLocaleDateString('ar-EG-u-nu-latn')})`);
   }
   if (serial.length >= 4) {
     const same = pool.filter((x) => x.id !== t.id && sNorm(x.deviceSerial) === serial);

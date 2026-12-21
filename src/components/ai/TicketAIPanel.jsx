@@ -8,6 +8,7 @@ import { showError, showSuccess } from '../../utils/alerts';
 
 const loadPool = () => loadRecentTickets(800);
 
+/** @param {Record<string, any>} props */
 const Tab = ({ active, onClick, icon, children }) => (
   <button type="button" onClick={onClick}
     className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${active ? 'bg-violet-600 text-white shadow-sm' : 'bg-white/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'}`}>
@@ -15,12 +16,14 @@ const Tab = ({ active, onClick, icon, children }) => (
   </button>
 );
 
+/** @param {Record<string, any>} props */
 const AIBadge = ({ on }) => (
-  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${on ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}`}>
+  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${on ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}`}>
     {on ? 'Gemini متفعّل' : 'وضع محلي (مجاني بالكامل)'}
   </span>
 );
 
+/** @param {Record<string, any>} props */
 export function TicketAIPanel({ ticket, systemSettings }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('diagnose');
@@ -147,7 +150,7 @@ export function TicketAIPanel({ ticket, systemSettings }) {
                       </div>
                       <p className="text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{m.issue}</p>
                       {m.fault && <p className="mt-1 text-slate-700 dark:text-slate-300">العطل: <b>{m.fault}</b></p>}
-                      <p className="mt-1 text-[10px] text-slate-400">{statusLabel(m.status)}</p>
+                      <p className="mt-1 text-[11px] text-slate-400">{statusLabel(m.status)}</p>
                     </div>
                   ))}
                 </div>
@@ -186,7 +189,7 @@ export function TicketAIPanel({ ticket, systemSettings }) {
                   <a href={wa} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"><ExternalLink size={14} /> فتح واتساب</a>
                 )}
               </div>
-              <p className="text-[10px] text-slate-400">الرسالة مش بتتبعت لوحدها — بتفتح واتساب وانت اللي بتضغط إرسال.</p>
+              <p className="text-[11px] text-slate-400">الرسالة مش بتتبعت لوحدها — بتفتح واتساب وانت اللي بتضغط إرسال.</p>
             </div>
           )}
 

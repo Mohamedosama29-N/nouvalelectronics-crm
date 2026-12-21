@@ -23,6 +23,7 @@ const QUICK = [
 ];
 
 // 📱 "تذاكري": شاشة الفني على الموبايل
+/** @param {Record<string, any>} props */
 export function MyTickets({ appUser, systemSettings, warehouses = [] }) {
   const [items, setItems] = useState(null);
   const [visits, setVisits] = useState([]);
@@ -112,7 +113,7 @@ export function MyTickets({ appUser, systemSettings, warehouses = [] }) {
         </div>
       )}
 
-      {items && !rows.length && <p className="text-center text-sm text-slate-400 p-8">مفيش تذاكر مفتوحة عليك 👌</p>}
+      {items && !rows.length && <p className="text-center text-sm text-slate-400 p-8">مفيش تذاكر مفتوحة عليك </p>}
       {rows.map(({ t, ageH, leftH }) => (
         <div key={t.id} className={`anim-up rounded-2xl bg-white dark:bg-slate-800 border p-4 space-y-3 ${leftH < 0 ? 'border-rose-300 dark:border-rose-900' : leftH < 6 ? 'border-amber-300 dark:border-amber-900' : 'border-slate-100 dark:border-slate-700'}`}>
           <div className="flex items-start justify-between gap-2">
@@ -146,7 +147,7 @@ export function MyTickets({ appUser, systemSettings, warehouses = [] }) {
           )}
         </div>
       ))}
-      <p className="text-[10px] text-slate-400 text-center">التسليم للعميل (محتاج توقيعه) بيتعمل من الاستقبال. كل حركة بتتسجل في سجل التذكرة باسمك.</p>
+      <p className="text-[11px] text-slate-400 text-center">التسليم للعميل (محتاج توقيعه) بيتعمل من الاستقبال. كل حركة بتتسجل في سجل التذكرة باسمك.</p>
     </section>
   );
 }

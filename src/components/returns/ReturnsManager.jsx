@@ -33,6 +33,7 @@ const releaseReturn = async (returnRef) => {
   try { await updateDoc(returnRef, { status: 'pending' }); } catch (e) { console.error('Failed to release return claim:', e); }
 };
 
+/** @param {Record<string, any>} props */
 export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehouseMap }) {
   const [returns, setReturns] = useState([]);
   const [search, setSearch] = useState('');
@@ -100,7 +101,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
   const handleSearchProduct = async (e) => {
     e.preventDefault();
     if (!searchProduct.trim()) {
-      showError("يرجى إدخال السيريال");
+      showError("من فضلك اكتب السيريال");
       return;
     }
 
@@ -128,7 +129,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
           fromWarehouse: product.warehouseId || appUser.assignedWarehouseId || 'main'
         }));
         
-        showSuccess(`✅ تم العثور على المنتج: ${product.name}`);
+        showSuccess(`تم العثور على المنتج: ${product.name}`);
       } else {
         // ✅ البحث في المرتجعات السابقة
         const returnQ = query(
@@ -153,7 +154,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
           
           showInfo(`تم العثور على المنتج في سجل المرتجعات: ${returnData.productName}`);
         } else {
-          showError(`❌ لم يتم العثور على منتج بالسيريال "${searchProduct}"`);
+          showError(`لم يتم العثور على منتج بالسيريال "${searchProduct}"`);
           setFoundProduct(null);
           setNewReturn(prev => ({
             ...prev,
@@ -164,7 +165,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
       }
     } catch (error) {
       console.error("Error searching product:", error);
-      showError("حدث خطأ أثناء البحث");
+      showError("حصلت مشكلة في البحث");
     }
     setIsSearching(false);
   };
@@ -180,7 +181,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
     }
 
     if (!newReturn.reason) {
-      showError("يرجى اختيار سبب الإرجاع");
+      showError("من فضلك اختار سبب الإرجاع");
       return;
     }
 
@@ -237,7 +238,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
       
       await logUserActivity(appUser, 'إضافة مرتجع', `إضافة مرتجع: ${newReturn.productName} (${newReturn.serialNumber}) - ${reasonLabels[newReturn.reason]}`);
       
-      showSuccess("✅ تم إضافة المرتجع بنجاح");
+      showSuccess("تم إضافة المرتجع");
       setShowAddModal(false);
       resetForm();
       loadReturns();
@@ -253,7 +254,7 @@ export function ReturnsManager({ appUser, setGlobalLoading, warehouses, warehous
 const handleApproveReturn = async (returnId) => {
     if (!requirePerm(appUser, 'manageReturns')) return;
   if (!approveData.toWarehouse) {
-    showError("يرجى اختيار المخزن المستهدف");
+    showError("من فضلك اختار المخزن المستهدف");
     return;
   }
 
@@ -363,7 +364,7 @@ const handleApproveReturn = async (returnId) => {
     
     await logUserActivity(appUser, 'موافقة على مرتجع', `تمت الموافقة على مرتجع ${productName} (${serialNumber}) - ${returnData.reasonLabel}`);
     
-    showSuccess("✅ تمت الموافقة على المرتجع");
+    showSuccess("تمت الموافقة على المرتجع");
     setShowApproveModal(false);
     setApproveData({ toWarehouse: '', notes: '' });
     loadReturns();
@@ -380,7 +381,7 @@ const handleApproveReturn = async (returnId) => {
     if (!requirePerm(appUser, 'manageReturns')) return;
     const confirmed = await showConfirm(
       'تأكيد الرفض',
-      'هل أنت متأكد من رفض هذا المرتجع؟ سيتم إلغاؤه نهائياً.'
+      'متأكد إنك عايز ترفض هذا المرتجع؟ سيتم إلغاؤه نهائياً.'
     );
     
     if (!confirmed) return;
@@ -460,9 +461,9 @@ const handleApproveReturn = async (returnId) => {
     if (!timestamp) return '-';
     try {
       if (timestamp?.toDate) {
-        return timestamp.toDate().toLocaleString('ar-EG');
+        return timestamp.toDate().toLocaleString('ar-EG-u-nu-latn');
       }
-      return new Date(timestamp).toLocaleString('ar-EG');
+      return new Date(timestamp).toLocaleString('ar-EG-u-nu-latn');
     } catch {
       return '-';
     }
@@ -471,9 +472,9 @@ const handleApproveReturn = async (returnId) => {
   // ========== الحصول على تسمية السبب ==========
   const getReasonLabel = (reason) => {
     const labels = {
-      'new_spare_parts': '🔄 مرتجع جديد - قطع غيار',
-      'defective_warranty': '🔧 مرتجع تالف - بالضمان',
-      'new_defective_spare_parts': '❌ مرتجع جديد تالف - قطع غيار'
+      'new_spare_parts': 'مرتجع جديد - قطع غيار',
+      'defective_warranty': 'مرتجع تالف - بالضمان',
+      'new_defective_spare_parts': 'مرتجع جديد تالف - قطع غيار'
     };
     return labels[reason] || reason;
   };
@@ -515,7 +516,7 @@ const handleApproveReturn = async (returnId) => {
               {/* ===== البحث عن المنتج ===== */}
               <div className="bg-teal-50 dark:bg-teal-900/30 p-4 rounded-xl border border-teal-200 dark:border-teal-800">
                 <label className="block text-xs font-bold text-teal-900 dark:text-teal-300 mb-2">
-                  🔍 البحث عن المنتج بالسيريال
+                  البحث عن المنتج بالسيريال
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -537,7 +538,7 @@ const handleApproveReturn = async (returnId) => {
                 {foundProduct && (
                   <div className="mt-3 p-3 bg-white dark:bg-slate-900 rounded-lg border border-teal-200 dark:border-teal-800">
                     <p className="font-bold text-emerald-600 dark:text-emerald-400">
-                      ✅ تم العثور على: {foundProduct.name}
+                      تم العثور على: {foundProduct.name}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       السعر: {foundProduct.price} ج | المخزن: {warehouseMap[foundProduct.warehouseId] || foundProduct.warehouseId}
@@ -617,27 +618,27 @@ const handleApproveReturn = async (returnId) => {
                   value={newReturn.reason}
                   onChange={e => setNewReturn({...newReturn, reason: e.target.value})}
                 >
-                  <option value="new_spare_parts">🔄 مرتجع جديد - قطع غيار (يضاف للمخزن المستهدف)</option>
-                  <option value="defective_warranty">🔧 مرتجع تالف - بالضمان (يضاف لمخزن المرتجعات فقط)</option>
-                  <option value="new_defective_spare_parts">❌ مرتجع جديد تالف - قطع غيار (يضاف لمخزن المرتجعات فقط)</option>
+                  <option value="new_spare_parts">مرتجع جديد - قطع غيار (يضاف للمخزن المستهدف)</option>
+                  <option value="defective_warranty">مرتجع تالف - بالضمان (يضاف لمخزن المرتجعات فقط)</option>
+                  <option value="new_defective_spare_parts">مرتجع جديد تالف - قطع غيار (يضاف لمخزن المرتجعات فقط)</option>
                 </select>
               </div>
 
               {/* ===== شرح أسباب الإرجاع ===== */}
               <div className="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400">🔄 مرتجع جديد - قطع غيار:</span> يتم خصم المنتج من المخزن المصدر وإضافته للمخزن المستهدف (قابل للبيع مرة أخرى)
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">مرتجع جديد - قطع غيار:</span> يتم خصم المنتج من المخزن المصدر وإضافته للمخزن المستهدف (قابل للبيع مرة أخرى)
                   <br/>
-                  <span className="font-bold text-amber-600 dark:text-amber-400">🔧 مرتجع تالف - بالضمان:</span> يتم خصم المنتج من المخزن المصدر وإضافته لمخزن المرتجعات (غير قابل للبيع)
+                  <span className="font-bold text-amber-600 dark:text-amber-400">مرتجع تالف - بالضمان:</span> يتم خصم المنتج من المخزن المصدر وإضافته لمخزن المرتجعات (غير قابل للبيع)
                   <br/>
-                  <span className="font-bold text-rose-600 dark:text-rose-400">❌ مرتجع جديد تالف - قطع غيار:</span> يتم خصم المنتج من المخزن المصدر وإضافته لمخزن المرتجعات (غير قابل للبيع)
+                  <span className="font-bold text-rose-600 dark:text-rose-400">مرتجع جديد تالف - قطع غيار:</span> يتم خصم المنتج من المخزن المصدر وإضافته لمخزن المرتجعات (غير قابل للبيع)
                 </p>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">ملاحظات</label>
                 <textarea
-                  rows="2"
+                  rows={2}
                   className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl bg-white dark:bg-slate-900 resize-none"
                   value={newReturn.notes}
                   onChange={e => setNewReturn({...newReturn, notes: e.target.value})}
@@ -692,7 +693,7 @@ const handleApproveReturn = async (returnId) => {
               <div>
                 <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">ملاحظات</label>
                 <textarea
-                  rows="2"
+                  rows={2}
                   className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl bg-white dark:bg-slate-900 resize-none"
                   value={approveData.notes}
                   onChange={e => setApproveData({...approveData, notes: e.target.value})}
@@ -700,8 +701,8 @@ const handleApproveReturn = async (returnId) => {
               </div>
               
               <div className="bg-amber-50 dark:bg-amber-900/30 p-3 rounded-xl border border-amber-200 dark:border-amber-800">
-                <p className="text-[10px] text-amber-700 dark:text-amber-300">
-                  ⚠️ عند الموافقة، سيتم تحويل المرتجع حسب نوعه وتحديث أرصدة المخازن تلقائياً.
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  عند الموافقة، سيتم تحويل المرتجع حسب نوعه وتحديث أرصدة المخازن تلقائياً.
                 </p>
               </div>
               
@@ -774,7 +775,7 @@ const handleApproveReturn = async (returnId) => {
         {loading ? (
           <p className="text-center py-8">جاري التحميل...</p>
         ) : filteredReturns.length === 0 ? (
-          <p className="text-center py-8 text-slate-400">لا توجد مرتجعات</p>
+          <p className="text-center py-8 text-slate-400">مفيش مرتجعات</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -799,18 +800,18 @@ const handleApproveReturn = async (returnId) => {
                     <td className="p-3 font-mono">{item.originalInvoice || '-'}</td>
                     <td className="p-3">{item.customerName || '-'}</td>
                     <td className="p-3">
-                      <span className={`px-2 py-1 rounded-full text-[9px] font-bold ${getReasonColor(item.reason)}`}>
+                      <span className={`px-2 py-1 rounded-full text-[11px] font-bold ${getReasonColor(item.reason)}`}>
                         {getReasonLabel(item.reason)}
                       </span>
                     </td>
                     <td className="p-3">
-                      <span className={`px-2 py-1 rounded-full text-[9px] font-bold ${getStatusColor(item.status)}`}>
+                      <span className={`px-2 py-1 rounded-full text-[11px] font-bold ${getStatusColor(item.status)}`}>
                         {item.status === 'pending' ? 'قيد الانتظار' : 
-                         item.status === 'approved' ? '✅ موافق عليه' : '❌ مرفوض'}
+                         item.status === 'approved' ? 'موافق عليه' : 'مرفوض'}
                       </span>
                     </td>
                     <td className="p-3 font-bold text-teal-600">{warehouseMap[item.fromWarehouse] || item.fromWarehouse}</td>
-                    <td className="p-3 text-[10px]">{formatTimestamp(item.createdAt)}</td>
+                    <td className="p-3 text-[11px]">{formatTimestamp(item.createdAt)}</td>
                     <td className="p-3">
                       {item.status === 'pending' && (
                         <button

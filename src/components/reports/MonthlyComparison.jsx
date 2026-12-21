@@ -13,13 +13,14 @@ const thisMonth = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
-const money = (n) => `${Math.round(n).toLocaleString('ar-EG')} ج`;
+const money = (n) => `${Math.round(n).toLocaleString('ar-EG-u-nu-latn')} ج`;
 const MAX_DOCS = 5000;
 
+/** @param {Record<string, any>} props */
 function Delta({ current, previous, inverse = false }) {
   const p = pctChange(current, previous);
-  if (p === null) return <span className="text-[10px] text-slate-400">جديد</span>;
-  if (Math.abs(p) < 0.05) return <span className="text-[10px] text-slate-400 inline-flex items-center gap-0.5"><Minus size={11}/> 0%</span>;
+  if (p === null) return <span className="text-[11px] text-slate-400">جديد</span>;
+  if (Math.abs(p) < 0.05) return <span className="text-[11px] text-slate-400 inline-flex items-center gap-0.5"><Minus size={11}/> 0%</span>;
   const good = inverse ? p < 0 : p > 0;
   const Icon = p > 0 ? TrendingUp : TrendingDown;
   return (
@@ -31,6 +32,7 @@ function Delta({ current, previous, inverse = false }) {
 
 // مقارنة شهر بشهر: المبيعات الصافية، عدد الفواتير، المتوسط، المرتجعات، التذاكر،
 // ومنحنى المبيعات اليومي + أعلى الأصناف. قابلة للتصدير PDF/Excel.
+/** @param {Record<string, any>} props */
 export function MonthlyComparison({ warehouses = [], lockedWarehouse = null }) {
   const [monthA, setMonthA] = useState(thisMonth());
   const [monthB, setMonthB] = useState(previousMonth(thisMonth()));
@@ -43,7 +45,7 @@ export function MonthlyComparison({ warehouses = [], lockedWarehouse = null }) {
     const startTs = Timestamp.fromDate(start);
     const endTs = Timestamp.fromDate(end);
     const [txSnap, ticketsCount] = await Promise.all([
-      transactionsBetween(start, end, { max: MAX_DOCS }).then((l) => ({ docs: l.map((x) => ({ data: () => x })) })), // 📉 من المرايا المحلية
+      transactionsBetween(start, end, { max: MAX_DOCS }).then((l) => /** @type {any} */ ({ docs: l.map((x) => ({ data: () => x })), size: l.length })), // 📉 من المرايا المحلية
       // 🛠️ FIX: عدد التذاكر كان دايمًا على مستوى الشركة حتى لو اخترت فرع (والمبيعات متفلترة بالفرع)
       getCountFromServer(query(collection(db, 'tickets'), ...(warehouse !== 'all' ? [where('assignedCenter', '==', warehouse)] : []), where('createdAt', '>=', startTs), where('createdAt', '<=', endTs)))
     ]);
@@ -158,7 +160,7 @@ export function MonthlyComparison({ warehouses = [], lockedWarehouse = null }) {
                 <p className="text-[11px] font-bold text-slate-500 mb-1">{m.label}</p>
                 <p className="text-xl font-black text-slate-800 dark:text-white">{m.fmt(m.a)}</p>
                 <div className="flex items-center justify-between mt-1">
-                  <span className="text-[10px] text-slate-400">{result.monthB}: {m.fmt(m.b)}</span>
+                  <span className="text-[11px] text-slate-400">{result.monthB}: {m.fmt(m.b)}</span>
                   <Delta current={m.a} previous={m.b} inverse={m.inverse} />
                 </div>
               </div>
@@ -186,7 +188,7 @@ export function MonthlyComparison({ warehouses = [], lockedWarehouse = null }) {
             {[[result.monthA, result.a], [result.monthB, result.b]].map(([ym, s]) => (
               <div key={ym} className="border border-slate-100 dark:border-slate-700 rounded-xl p-4">
                 <h4 className="font-black text-sm text-slate-700 dark:text-slate-200 mb-2">أعلى الأصناف - {ym}</h4>
-                {s.topProducts.length === 0 ? <p className="text-xs text-slate-400">لا توجد مبيعات</p> : (
+                {s.topProducts.length === 0 ? <p className="text-xs text-slate-400">مفيش مبيعات</p> : (
                   <ol className="space-y-1.5">
                     {s.topProducts.map((p, i) => (
                       <li key={i} className="flex justify-between gap-2 text-xs">
@@ -204,7 +206,7 @@ export function MonthlyComparison({ warehouses = [], lockedWarehouse = null }) {
             <button type="button" onClick={handlePDF} className="bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 hover:bg-rose-100"><FileDown size={14}/> تصدير PDF</button>
             <button type="button" onClick={handleExcel} className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-2 hover:bg-emerald-100"><Download size={14}/> تصدير Excel</button>
           </div>
-          <p className="text-[10px] text-slate-400">الصافي = المبيعات − المرتجعات. أعلى الأصناف بالكمية (الخدمات مستبعدة) والإيراد تقريبي قبل الخصم.</p>
+          <p className="text-[11px] text-slate-400">الصافي = المبيعات − المرتجعات. أعلى الأصناف بالكمية (الخدمات مستبعدة) والإيراد تقريبي قبل الخصم.</p>
         </div>
       )}
     </div>

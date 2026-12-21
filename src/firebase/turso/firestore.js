@@ -13,6 +13,7 @@
 import { decodeValue, effectiveOrders, encodeValue, getPath, sameValue } from './wire.js';
 import { getSession, sessionExpired } from '../../utils/serverSession.js';
 
+/** @type {Record<string, string | undefined>} */
 const ENV = (typeof import.meta !== 'undefined' && import.meta.env) || {};
 const POLL_MS = Math.max(3000, Number(ENV.VITE_TURSO_POLL_MS) || 15000);
 
@@ -22,9 +23,10 @@ export class FirestoreError extends Error {
 }
 
 // ============================================================ الاتصال بالسيرفر
+/** @type {any} */
 const transport = {
   apiUrl: ENV.VITE_TURSO_API_URL || '/api/db',
-  fetch: (...a) => globalThis.fetch(...a),
+  fetch: (/** @type {[any, any?]} */ ...a) => globalThis.fetch(...a),
   // 🔐 تذكرة الدخول من السيرفر (src/utils/serverSession.js)
   async token() { return getSession(); },
   onUnauthenticated() { sessionExpired(); },
@@ -515,6 +517,7 @@ const affects = (l, parents) => parents.some((p) => (l.group ? collOfParent(p) =
 function afterCommit(writes) {
   const parents = [...new Set(writes.map((w) => parentOfPath(w.path)))];
   for (const l of listeners) if (affects(l, parents)) refreshListener(l);
+  notifyLocalChange();
 }
 
 async function refreshListener(l) {
@@ -571,7 +574,20 @@ const hidden = () => typeof document !== 'undefined' && document.visibilityState
 // (عشان الشاشات المفتوحة طول اليوم ماتستهلكش حد الطلبات المجاني على Vercel)
 let lastActivity = Date.now();
 const IDLE_SLOW_MS = 5 * 60000; const IDLE_STOP_MS = 30 * 60000;
-const nextDelay = () => (Date.now() - lastActivity > IDLE_SLOW_MS ? Math.max(POLL_MS, 60000) : POLL_MS);
+// 📉 تحديث متكيّف: كل مرة السيرفر يقول «مفيش جديد» الفترة بتزيد شوية (15 → 20 → 25… لحد 45 ثانية)،
+// وأول ما يجي تغيير أو المستخدم يحفظ حاجة بترجع للسرعة العادية. بيقلل الطلبات في الأوقات الهادية لحوالي النص.
+let quietPolls = 0;
+const nextDelay = () => {
+  if (Date.now() - lastActivity > IDLE_SLOW_MS) return Math.max(POLL_MS, 60000);
+  return Math.min(POLL_MS * 3, POLL_MS + Math.floor(quietPolls / 2) * Math.round(POLL_MS / 3));
+};
+// 🔁 تابات المتصفح بتبلّغ بعض: لما تاب يحفظ حاجة، التابات التانية بتحدّث على طول من غير ما تستنى دورها
+const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('erp-sync') : null;
+export function notifyLocalChange() {
+  quietPolls = 0;
+  try { bc?.postMessage({ t: 'changed', at: Date.now() }); } catch { /* */ }
+}
+if (bc) bc.onmessage = (e) => { if (e.data?.t === 'changed' && listeners.size && !hidden()) { quietPolls = 0; if (pollTimer) clearTimeout(pollTimer); polling = true; poll(); } };
 async function poll() {
   pollTimer = null;
   if (!listeners.size) { polling = false; return; }
@@ -589,6 +605,7 @@ async function poll() {
       }
       const r = await call({ op: 'sync', since: lastSeq, queries });
       lastSeq = r.seq;
+      quietPolls = r.reset || r.parents?.length ? 0 : quietPolls + 1;
       if (r.reset) listeners.forEach(refreshListener);
       else if (r.parents.length) {
         for (const l of listeners) {

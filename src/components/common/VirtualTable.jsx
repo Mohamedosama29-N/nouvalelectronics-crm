@@ -1,8 +1,10 @@
 import React from 'react';
 import { FixedSizeList as List } from 'react-window';
 
+/** @param {Record<string, any>} props */
 export function VirtualTable({ data, columns, height = 600, rowHeight = 50 }) {
-  const Row = ({ index, style }) => {
+  /** @param {Record<string, any>} props */
+const Row = ({ index, style }) => {
     const item = data[index];
     return (
       <div style={style} className="flex border-b hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">

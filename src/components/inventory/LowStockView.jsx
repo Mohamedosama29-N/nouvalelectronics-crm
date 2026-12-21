@@ -11,6 +11,7 @@ import {
 import { db } from '../../firebase/config';
 import { showError, showSuccess } from '../../utils/alerts';
 
+/** @param {Record<string, any>} props */
 export function LowStockView({ lowStockItems = [], appUser, warehouseMap, systemSettings = {} }) {
 
   const [items,setItems] = useState(lowStockItems);
@@ -182,7 +183,7 @@ export function LowStockView({ lowStockItems = [], appUser, warehouseMap, system
         })
       });
       localStorage.setItem('lastLowStockAlertSentAt', Date.now().toString());
-      if (!isAuto) showSuccess("تم إرسال تنبيه النواقص بنجاح");
+      if (!isAuto) showSuccess("تم إرسال تنبيه النواقص");
     } catch (error) {
       console.error("Low stock alert error:", error);
       if (!isAuto) showError("فشل إرسال التنبيه، تأكد من صحة رابط الـ Webhook");
@@ -306,8 +307,8 @@ export function LowStockView({ lowStockItems = [], appUser, warehouseMap, system
               {filteredItems.length === 0 ?(
 
                 <tr>
-                  <td colSpan="6" className="p-10 text-center text-slate-400 dark:text-slate-500 font-bold">
-                    لا توجد نواقص حالياً
+                  <td colSpan={6} className="p-10 text-center text-slate-400 dark:text-slate-500 font-bold">
+                    مفيش نواقص حالياً
                   </td>
                 </tr>
 
@@ -339,7 +340,7 @@ export function LowStockView({ lowStockItems = [], appUser, warehouseMap, system
 
                   <td className="p-4 text-center">
 
-                    <span className="px-2 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                    <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
                       ناقص
                     </span>
 

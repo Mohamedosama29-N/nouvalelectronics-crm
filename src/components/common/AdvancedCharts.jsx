@@ -32,6 +32,7 @@ function topWithOther(rows, max = MAX_CATS) {
   return { rows: [...keep, { name: `أخرى (${rest.length})`, value: rest.reduce((s, r) => s + Number(r.value || 0), 0), other: true }], folded: rest.length };
 }
 
+/** @param {Record<string, any>} props */
 function ChartTooltip({ active, payload, label, total, mode }) {
   if (!active || !payload?.length) return null;
   const dark = mode === 'dark';
@@ -50,6 +51,7 @@ function ChartTooltip({ active, payload, label, total, mode }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 function Legend({ items }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2 text-xs text-slate-600 dark:text-slate-300">
@@ -58,6 +60,7 @@ function Legend({ items }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 function DataTable({ rows, columns }) {
   return (
     <div className="max-h-72 overflow-auto rounded-lg border border-slate-100 dark:border-slate-700">
@@ -71,6 +74,7 @@ function DataTable({ rows, columns }) {
 
 // قايمة مرتبة بشرايط أفقية (بدل البيتزا لما الفئات كتير، وبدل الأعمدة لما الأسماء طويلة)
 // HTML عادي مش SVG: العربي بيتعرض صح، والأسماء الطويلة مبتدخلش في بعض
+/** @param {Record<string, any>} props */
 function RankedBars({ rows, colorOf, total, showPct }) {
   const max = Math.max(...rows.map((r) => r.value), 1);
   return (
@@ -94,6 +98,7 @@ function RankedBars({ rows, colorOf, total, showPct }) {
 }
 
 // series (اختياري): [{ key, name, color }] لرسم أكتر من خط/عمود في نفس الرسم.
+/** @param {Record<string, any>} props */
 export function AdvancedCharts({ data, type = 'line', title, height = 300, series, subtitle }) {
   const { darkMode } = useTheme();
   const mode = darkMode ? 'dark' : 'light';

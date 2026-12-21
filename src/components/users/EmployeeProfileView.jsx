@@ -11,6 +11,7 @@ import { db } from '../../firebase/config';
 import { formatDate } from '../../utils/format';
 import { getRoleColorClasses, getRoleIcon } from '../../utils/roleHelpers';
 
+/** @param {Record<string, any>} props */
 export function EmployeeProfileView({ userToView, warehouseMap }) {
   const [activities, setActivities] = useState([]);
   const [stats, setStats] = useState({ totalActions: 0, lastActive: null, commonActions: [] });
@@ -121,7 +122,7 @@ export function EmployeeProfileView({ userToView, warehouseMap }) {
                <div className="flex justify-center p-10"><Loader2 className="animate-spin text-teal-500" size={32}/></div>
            ) : activities.length === 0 ? (
                <div className="text-center p-12 text-slate-400 dark:text-slate-500 font-bold border-2 border-dashed border-slate-100 dark:border-slate-700 rounded-2xl">
-                   لا توجد نشاطات مسجلة لهذا الموظف حتى الآن.
+                   مفيش نشاطات مسجلة لهذا الموظف حتى الآن.
                </div>
            ) : (
                <div className="relative border-r-2 border-teal-200 dark:border-teal-800 pr-6 ml-2 space-y-6">
@@ -131,7 +132,7 @@ export function EmployeeProfileView({ userToView, warehouseMap }) {
                            <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 hover:border-teal-200 dark:hover:border-teal-800 transition-colors">
                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
                                    <span className="font-black text-sm text-teal-900 dark:text-teal-300">{act.action}</span>
-                                   <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 bg-white dark:bg-slate-800 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 w-fit">
+                                   <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 bg-white dark:bg-slate-800 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 w-fit">
                                        {formatDate(act.timestamp)}
                                    </span>
                                </div>

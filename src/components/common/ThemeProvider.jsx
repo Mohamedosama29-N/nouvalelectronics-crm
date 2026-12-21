@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ThemeContext } from '../../hooks/useTheme';
 
+/** @param {Record<string, any>} props */
 export function ThemeProvider({ children }) {
   const [darkMode, setDarkMode] = useState(() => {
     try { const saved = localStorage.getItem('darkMode'); return saved ? JSON.parse(saved) : false; } catch { return false; }

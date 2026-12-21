@@ -89,7 +89,7 @@ export function AuditLogManager() {
   const formatLogDate = (ts) => {
     if (!ts) return '-';
     const date = ts?.toDate ? ts.toDate() : new Date(ts);
-    return date.toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' });
+    return date.toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' });
   };
 
   const handleExport = () => {
@@ -191,7 +191,7 @@ export function AuditLogManager() {
               </tr>
             ))}
             {!loading && filteredLogs.length === 0 && (
-              <tr><td colSpan="5" className="p-8 text-center text-slate-400">لا توجد سجلات مطابقة</td></tr>
+              <tr><td colSpan={5} className="p-8 text-center text-slate-400">مفيش سجلات مطابقة</td></tr>
             )}
           </tbody>
         </table>

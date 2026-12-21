@@ -132,14 +132,15 @@ export function buildSalesStats(txs, now = new Date()) {
     if (!isSale(t)) return;
     if (d >= today) { r.today += amt; r.todayCount++; }
     else if (d >= yesterday) r.yesterday += amt;
-    if (d >= weekStart) { r.week += amt; r.weekCount++; }
+    if (d >= weekStart) { r.week += amt; r.weekCount++; if (amt > 0) r.weekPaidCount = (r.weekPaidCount || 0) + 1; }
     if (d >= monthStart) { r.month += amt; r.monthCount++; }
     if (d >= calMonthStart) { r.monthToDate += amt; r.monthToDateCount++; }
     if (d >= yearStart) { r.year += amt; r.yearCount++; }
   });
 
   // متوسط الفاتورة = إجمالي مبيعات الأسبوع ÷ عدد فواتير الأسبوع
-  r.avgInvoice = r.weekCount ? Math.round(r.week / r.weekCount) : 0;
+  // (فواتير الضمان/المجانية مش داخلة في المتوسط — كانت بتنزّله)
+  r.avgInvoice = r.weekPaidCount ? Math.round(r.week / r.weekPaidCount) : 0;
   r.trendVsYesterday = pctChange(r.today, r.yesterday);
   r.netToday = r.today - r.returnsToday;
   r.netMonth = r.month - r.returnsMonth;
@@ -182,26 +183,31 @@ export function buildSalesSeries(txs, range = 'week', now = new Date()) {
 
 // أفضل الأصناف: من items[] لو الفاتورة متعددة الأصناف، وإلا من itemName (فواتير قديمة)
 export function topProductsFrom(txs, limitN = 10, by = 'revenue') {
+  // 🛠️ الإيراد هنا بقى اللي العميل دفعه فعلاً: قطعة «في الضمان» أو فاتورة إجماليها صفر كانت بتتحسب بسعرها،
+  // فالداشبورد كان يقول «مبيعات آخر 7 أيام 0 ج» وتحتها «أفضل المنتجات … 94 ج». الكمية بتتعد زي ما هي.
   const m = new Map();
   txs.filter(isSale).forEach((t) => {
     const items = Array.isArray(t.items) && t.items.length
       ? t.items.filter((i) => !i.isService)
       : (t.itemName ? [{ name: t.itemName, quantity: 1, price: amountOf(t) }] : []);
+    const freeInvoice = t.finalTotal !== undefined && t.finalTotal !== null && t.finalTotal !== '' && Number(t.finalTotal) === 0;
     items.forEach((i) => {
       const key = i.serialNumber || i.name;
       if (!key) return;
       const qty = Number(i.quantity) || 1;
-      const rev = qty * (Number(i.price) || 0);
-      const p = m.get(key) || { name: i.name || key, qty: 0, revenue: 0 };
+      const free = freeInvoice || i.underWarranty === true;
+      const rev = free ? 0 : qty * (Number(i.price) || 0);
+      const p = m.get(key) || { name: i.name || key, qty: 0, revenue: 0, warrantyQty: 0 };
       p.qty += qty;
       p.revenue += rev;
+      if (free) p.warrantyQty += qty;
       m.set(key, p);
     });
   });
   return [...m.values()]
-    .sort((a, b) => (by === 'qty' ? b.qty - a.qty : b.revenue - a.revenue))
+    .sort((a, b) => (by === 'qty' ? (b.qty - a.qty) || (b.revenue - a.revenue) : (b.revenue - a.revenue) || (b.qty - a.qty)))
     .slice(0, limitN)
-    .map((p) => ({ name: p.name, value: by === 'qty' ? p.qty : p.revenue, qty: p.qty, revenue: p.revenue }));
+    .map((p) => ({ name: p.name, value: by === 'qty' ? p.qty : p.revenue, qty: p.qty, revenue: p.revenue, warrantyQty: p.warrantyQty }));
 }
 
 // ==========================================================================
@@ -242,6 +248,7 @@ export function buildInventoryStats(items, warehouseName = (id) => id) {
 // ==========================================================================
 export const PRIORITY_LABELS = { high: 'عالية', medium: 'متوسطة', low: 'منخفضة' };
 
+/** @param {any[]} tickets @param {{ now?: Date, isOverdue?: (t: any) => boolean, statusLabel?: (s: any) => any, terminal?: any[] }} [opts] */
 export function buildTicketStats(tickets, { now = new Date(), isOverdue = () => false, statusLabel = (s) => s, terminal = [] } = {}) {
   const today = startOfDay(now);
   const weekStart = addDays(today, -6);
@@ -372,7 +379,7 @@ export function buildWarrantyStats(txs, now = new Date()) {
       if (!i.warrantyEndDate) return;
       const end = toDate(i.warrantyEndDate);
       if (!end) return;
-      const daysLeft = Math.ceil((end - today) / 86400000);
+      const daysLeft = Math.ceil((end - +(today)) / 86400000);
       rows.push({
         name: i.name, serialNumber: i.serialNumber, customerName: t.customerName,
         phone: t.phone || t.customerPhone, endDate: end, daysLeft

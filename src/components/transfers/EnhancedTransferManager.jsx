@@ -31,6 +31,8 @@ import { exportToCSV } from '../../utils/exportUtils';
 import { hasNoBranch } from '../../utils/branch';
 import { getInventoryBySerial } from '../../utils/inventorySearch';
 import { CONSUME_WAREHOUSE, canApprovePartsRequest, cancelMyPartsRequest, cancelOpenPartsRequests, fulfillPartsRequest, markPartsRequestRejected, mustRequestParts, notifyPartsApprovers, notifyPartsRequester, waitingAge } from '../../utils/partsRequest';
+import { TransferPendingTab } from './TransferPendingTab';
+import { TransferNewRequestTab } from './TransferNewRequestTab';
 
 // 🆕 مراحل التحويل: pending (طلب) → approved (تمت الموافقة) → shipped (تم الإرسال للمخزن)
 // → received (تم الاستلام). الخصم والإضافة الفعلية للمخزون بتحصل في مرحلة الاستلام بس،
@@ -84,9 +86,10 @@ const hashReceiveCode = async (code, transferId) => {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 };
 
+/** @param {Record<string, any>} props */
 function StatusBadge({ status }) {
   const m = STATUS_META[status] || { label: status, cls: 'bg-slate-100 text-slate-600' };
-  return <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold ${m.cls}`}>{m.label}</span>;
+  return <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold ${m.cls}`}>{m.label}</span>;
 }
 
 // صنف بسيريال معيّن في مخزن معيّن (من غير ما نستبعد الأصناف القديمة اللي مالهاش isDeleted)
@@ -111,6 +114,7 @@ function mergeTransferItems(items) {
   return [...m.values()];
 }
 
+/** @param {Record<string, any>} props */
 export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoading }) {
   const [activeTab, setActiveTab] = useState('pending');
   const [transfers, setTransfers] = useState([]);
@@ -148,7 +152,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
 
   // الموافقة والإرسال والرفض: المخزن الرئيسي/الأدمن أو صاحب صلاحية approveTransfer
   // 📦 طلبات قطع الغيار للموظف اللي مالوش مخزن: الوجهة تذكرة/فاتورة مش مخزن
-  const destName = (r) => (r?.toWarehouseId === CONSUME_WAREHOUSE ? `📦 ${r.targetLabel || 'تذكرة/فاتورة'}` : (warehouseMap[r?.toWarehouseId] || r?.toWarehouseId || ''));
+  const destName = (r) => (r?.toWarehouseId === CONSUME_WAREHOUSE ? `${r.targetLabel || 'تذكرة/فاتورة'}` : (warehouseMap[r?.toWarehouseId] || r?.toWarehouseId || ''));
   // طلبات قطع الغيار: الموافقة/الرفض لمسؤول المخزن اللي الطلب خارج منه (أو الأدمن) بس
   const canActOnTransfer = (req) => (isPartsReq(req) ? canApprovePartsRequest(appUser, req) : (isMainWarehouse || !!appUser.permissions?.approveTransfer));
   // ⏱️ ساعة بتتحدّث كل دقيقة عشان «بقاله قد إيه» يفضل مظبوط والشاشة مفتوحة
@@ -357,7 +361,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
       await addDoc(collection(db, 'transfers'), transferData);
 
       await logUserActivity(appUser, 'طلب تحويل مخزني', `${items.length} صنف (${total} قطعة): ${summary} إلى ${warehouseMap[destinationWarehouseId]}`);
-      showSuccess(isMainWarehouse ? "تم إنشاء التحويل - اضغط \"تم الإرسال\" لما تجهّز القطع لإصدار كود الاستلام" : "تم إرسال طلب التحويل بنجاح");
+      showSuccess(isMainWarehouse ? "تم إنشاء التحويل - اضغط \"تم الإرسال\" لما تجهّز القطع لإصدار كود الاستلام" : "تم إرسال طلب التحويل");
       setCart([]);
       setSelectedProduct(null);
       setSearchProduct('');
@@ -381,7 +385,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
       setGlobalLoading(true);
       try {
         await fulfillPartsRequest(req, appUser);
-        notifyPartsRequester(req, `✅ القطع اتصرفت — ${req.targetLabel || ''}`, summarizeItems(req), appUser.name || '').catch(() => {});
+        notifyPartsRequester(req, `القطع اتصرفت — ${req.targetLabel || ''}`, summarizeItems(req), appUser.name || '').catch(() => {});
         await logUserActivity(appUser, 'صرف قطع غيار على طلب', `${summarizeItems(req)} لـ${req.targetLabel || ''}`);
         showSuccess(req.purpose === 'ticket' ? 'اتصرفت القطع واتضافت على التذكرة' : 'اتصرفت القطع — الفاتورة جاهزة للتكملة عند الموظف');
       } catch (e) {
@@ -597,7 +601,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
       });
 
       await logUserActivity(appUser, 'استلام تحويل مخزني', `تم استلام: ${summarizeItems(req)} في ${destName(req)}`);
-      showSuccess("تم الاستلام وإضافة القطعة لمخزنك بنجاح!");
+      showSuccess("تم الاستلام وإضافة القطعة لمخزنك!");
       setReceivingReq(null);
       setReceiveCodeInput('');
     } catch (err) {
@@ -609,7 +613,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
 
   const submitReject = async (e) => {
     e.preventDefault();
-    if(!rejectReason.trim()) return showError("يرجى كتابة سبب الرفض");
+    if(!rejectReason.trim()) return showError("من فضلك اكتب سبب الرفض");
     
     setGlobalLoading(true);
     try {
@@ -638,10 +642,10 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
       
       if (rejectingReq.purpose) {
         try { await markPartsRequestRejected(rejectingReq, rejectReason, appUser); } catch (e2) { console.warn('parts request reject', e2); }
-        notifyPartsRequester(rejectingReq, `❌ طلب القطع اترفض — ${rejectingReq.targetLabel || ''}`, rejectReason, appUser.name || '').catch(() => {});
+        notifyPartsRequester(rejectingReq, `طلب القطع اترفض — ${rejectingReq.targetLabel || ''}`, rejectReason, appUser.name || '').catch(() => {});
       }
       await logUserActivity(appUser, 'رفض تحويل مخزني', `رفض طلب فرع ${destName(rejectingReq)} بسبب: ${rejectReason}`);
-      showSuccess("تم رفض الطلب بنجاح");
+      showSuccess("تم رفض الطلب");
       setRejectingReq(null);
       setRejectReason('');
     } catch(err) {
@@ -712,7 +716,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
   };
   const remind = async (req) => {
     try {
-      const n = await notifyPartsApprovers(req, appUser.name || appUser.email || '', `⏰ تذكير: طلب قطع مستني ${waitingAge(req.createdAt, now).text}`);
+      const n = await notifyPartsApprovers(req, appUser.name || appUser.email || '', `تذكير: طلب قطع مستني ${waitingAge(req.createdAt, now).text}`);
       await updateDoc(doc(db, 'transfers', req.id), { lastReminderAt: new Date().toISOString(), log: [...(req.log || []), { action: 'تذكير لمسؤول المخزن', timestamp: new Date().toISOString(), by: appUser.name || '' }] });
       showSuccess(n ? `اتبعت تذكير لـ${n} من مسؤولي المخزن` : 'اتبعت تذكير للإدارة (مفيش مسؤول مخزن متسجل على المخزن ده)');
     } catch (e) { showError(e.message); }
@@ -746,14 +750,14 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
               {transferLog.map((entry, idx) => (
                 <div key={idx} className="relative pr-6 pb-4 border-r-2 border-teal-200 dark:border-teal-800 last:border-0 last:pb-0">
                   <div className="absolute right-[-5px] top-0 w-3 h-3 rounded-full bg-teal-600"></div>
-                  <p className="text-xs text-slate-400 dark:text-slate-500">{new Date(entry.timestamp).toLocaleString('ar-EG')}</p>
+                  <p className="text-xs text-slate-400 dark:text-slate-500">{new Date(entry.timestamp).toLocaleString('ar-EG-u-nu-latn')}</p>
                   <p className="font-bold text-slate-800 dark:text-white">{entry.action}</p>
                   <p className="text-sm text-slate-600 dark:text-slate-400">{entry.details}</p>
                   <p className="text-xs text-teal-600 dark:text-teal-400 mt-1">بواسطة: {entry.by}</p>
                 </div>
               ))}
               {transferLog.length === 0 && (
-                <p className="text-center text-slate-400 py-8">لا يوجد سجل</p>
+                <p className="text-center text-slate-400 py-8">مفيش سجل</p>
               )}
             </div>
             <button 
@@ -826,372 +830,11 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
       {/* المحتوى */}
       <div className="p-6 max-h-[65vh] overflow-y-auto custom-scrollbar bg-slate-50/50 dark:bg-slate-900/50">
         
-        {activeTab === 'new' && (
-          <div className="max-w-xl mx-auto space-y-6">
-            <div className="bg-teal-50 dark:bg-teal-900/30 p-5 rounded-2xl border border-teal-100 dark:border-teal-800 text-teal-800 dark:text-teal-300 font-bold text-sm leading-relaxed shadow-sm">
-              {isMainWarehouse
-                ? 'ابحث عن المنتج في مخزنك واختر الكمية والفرع المرسل إليه.'
-                : 'ابحث عن أي منتج موجود في المخزن الرئيسي حتى لو مش موجود عندك. بعد موافقة المخزن الرئيسي وإرسال الطلب، هتستلمه بكود الاستلام وهيتضاف لمخزنك - كصنف جديد أو زيادة في الكمية الموجودة.'}
-            </div>
+        {/* تبويب طلب تحويل جديد */}
+      <TransferNewRequestTab ctx={{ activeTab, canSeeSourceQty, cart, currentWarehouseId, handleAddToCart, handleSearchProduct, handleSubmitRequest, inventory, isMainWarehouse, mainName, priority, removeFromCart, reqQty, searchProduct, searchResults, selectProduct, selectedProduct, setPriority, setReqQty, setSearchProduct, setSelectedProduct, setShowScanner, setToWarehouseId, setTransferNotes, showScanner, toWarehouseId, transferNotes, updateCartQty, warehouseMap }} />
 
-            <form onSubmit={handleSearchProduct} className="flex gap-3">
-              <input 
-                className="flex-1 border border-slate-200 dark:border-slate-700 p-3 rounded-xl outline-none font-bold text-right bg-white dark:bg-slate-900 focus:border-teal-500" 
-                placeholder={isMainWarehouse ? "ابحث بالاسم أو السيريال..." : `ابحث بالاسم أو السيريال في ${mainName}...`} 
-                value={searchProduct} 
-                onChange={e=>setSearchProduct(e.target.value)} 
-              />
-              <button type="button" onClick={() => setShowScanner(true)} className="bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 px-4 py-3 rounded-xl font-bold hover:bg-slate-200" title="مسح باركود بالكاميرا">
-                <ScanLine size={18}/>
-              </button>
-              <button type="submit" className="bg-teal-600 text-white px-6 py-3 rounded-xl font-bold shadow-sm hover:bg-teal-700">
-                <Search size={18}/>
-              </button>
-            </form>
-            {showScanner && (
-              <BarcodeScannerModal
-                onDetected={(code) => { setShowScanner(false); setSearchProduct(code); handleSearchProduct(null, code); }}
-                onClose={() => setShowScanner(false)}
-              />
-            )}
-
-            {searchResults.length > 1 && (
-              <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-sm">
-                <p className="px-5 pt-4 pb-2 text-xs font-bold text-slate-500 dark:text-slate-400">
-                  لقينا {searchResults.length} أصناف مطابقة - اختر الصنف الصحيح:
-                </p>
-                <div className="divide-y divide-slate-100 dark:divide-slate-700">
-                  {searchResults.map(item => (
-                    <button
-                      key={item.id}
-                      onClick={() => selectProduct(item)}
-                      className="w-full text-right px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-between gap-3"
-                    >
-                      <div>
-                        <p className="font-bold text-slate-800 dark:text-white">{item.name}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">{item.serialNumber}</p>
-                      </div>
-                      <span className={`text-xs font-bold px-3 py-1 rounded-lg ${item.quantity > 0 ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300'}`}>
-                        {canSeeSourceQty ? `الكمية: ${item.quantity}` : (item.quantity > 0 ? 'متوفر' : 'غير متوفر')}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {selectedProduct && (
-              <div className="bg-white dark:bg-slate-800 border-2 border-teal-100 dark:border-teal-800 rounded-2xl p-6 shadow-md space-y-4">
-                <div className="flex justify-between items-center">
-                  <h3 className="font-black text-lg text-slate-800 dark:text-white">{selectedProduct.name}</h3>
-                  <button onClick={() => setSelectedProduct(null)} className="text-slate-400 dark:text-slate-500 hover:text-rose-500">
-                    <X size={18}/>
-                  </button>
-                </div>
-                <p className="text-slate-500 dark:text-slate-400 font-mono text-sm">{selectedProduct.serialNumber}</p>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-4 py-2 rounded-xl font-bold text-sm">
-                    {canSeeSourceQty ? `${isMainWarehouse ? 'المتاح في مخزنك' : 'المتاح في المخزن الرئيسي'}: ${selectedProduct.quantity}` : 'متوفر في المخزن الرئيسي'}
-                  </div>
-                  <div className="bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 px-4 py-2 rounded-xl font-bold text-sm">
-                    السعر: {selectedProduct.price} ج
-                  </div>
-                </div>
-                {!isMainWarehouse && (() => {
-                  const ownQty = inventory.find(i => i.serialNumber === selectedProduct.serialNumber)?.quantity;
-                  return (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {ownQty
-                        ? `عندك حاليًا ${ownQty} قطعة من الصنف ده - الكمية المطلوبة هتُضاف عليها بعد الموافقة.`
-                        : 'الصنف ده مش موجود عندك حاليًا - هيتضاف كصنف جديد في مخزنك بعد الموافقة.'}
-                    </p>
-                  );
-                })()}
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
-                    الكمية المطلوبة
-                    {cart.find(c => c.serialNumber === selectedProduct.serialNumber) && (
-                      <span className="text-indigo-600 dark:text-indigo-400"> (مضاف للطلب: {cart.find(c => c.serialNumber === selectedProduct.serialNumber).requestedQty} - هتتجمّع عليها)</span>
-                    )}
-                  </label>
-                  <input 
-                    type="number" 
-                    min="1" 
-                    max={canSeeSourceQty ? selectedProduct.quantity : undefined}
-                    className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl font-bold text-center bg-white dark:bg-slate-900" 
-                    value={reqQty} 
-                    onChange={e=>setReqQty(Number(e.target.value))} 
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddToCart}
-                  className="w-full bg-teal-600 text-white py-3 rounded-xl font-bold hover:bg-teal-700 transition-colors flex items-center justify-center gap-2"
-                >
-                  <Plus size={18}/> إضافة للطلب
-                </button>
-              </div>
-            )}
-
-            {(cart.length > 0 || selectedProduct) && (
-              <div className="bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 rounded-2xl p-6 shadow-md space-y-4">
-                <h3 className="font-black text-base text-slate-800 dark:text-white flex items-center gap-2">
-                  <ArrowRightLeft size={18} className="text-teal-600"/> الطلب ({cart.length} {cart.length === 1 ? 'صنف' : 'أصناف'})
-                </h3>
-
-                {cart.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">اضغط "إضافة للطلب" بعد اختيار الكمية، وكرر البحث لإضافة أصناف تانية في نفس الطلب.</p>
-                ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-700 border border-slate-100 dark:border-slate-700 rounded-xl overflow-hidden">
-                    {cart.map(item => (
-                      <div key={item.serialNumber} className="flex items-center gap-3 p-3">
-                        <div className="flex-1 min-w-0">
-                          <p className="font-bold text-sm text-slate-800 dark:text-white truncate">{item.itemName}</p>
-                          <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{item.serialNumber}</p>
-                        </div>
-                        <input
-                          type="number"
-                          min="1"
-                          className="w-20 border border-slate-200 dark:border-slate-700 p-2 rounded-lg font-bold text-center bg-white dark:bg-slate-900"
-                          value={item.requestedQty}
-                          onChange={e => updateCartQty(item.serialNumber, e.target.value)}
-                        />
-                        <button type="button" onClick={() => removeFromCart(item.serialNumber)} className="text-slate-400 hover:text-rose-500 p-1" title="حذف من الطلب">
-                          <X size={16}/>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {isMainWarehouse && (
-                  <div>
-                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">المخزن المرسل إليه</label>
-                    <select 
-                      className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl font-bold bg-white dark:bg-slate-900"
-                      value={toWarehouseId}
-                      onChange={e => setToWarehouseId(e.target.value)}
-                    >
-                      <option value="">-- اختر --</option>
-                      {Object.entries(warehouseMap)
-                        .filter(([id]) => id !== currentWarehouseId)
-                        .map(([id, name]) => (
-                          <option key={id} value={id}>{name}</option>
-                        ))}
-                    </select>
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">الأولوية</label>
-                  <select
-                    className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl font-bold bg-white dark:bg-slate-900"
-                    value={priority}
-                    onChange={e => setPriority(e.target.value)}
-                  >
-                    <option value="low">منخفضة</option>
-                    <option value="normal">عادية</option>
-                    <option value="high">عالية</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">ملاحظات</label>
-                  <textarea
-                    rows="2"
-                    className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl font-bold text-sm resize-none bg-white dark:bg-slate-900"
-                    value={transferNotes}
-                    onChange={e => setTransferNotes(e.target.value)}
-                    placeholder="أي ملاحظات إضافية..."
-                  />
-                </div>
-
-                <button 
-                  onClick={handleSubmitRequest} 
-                  className="w-full bg-slate-900 dark:bg-teal-600 text-white py-3 rounded-xl font-bold hover:bg-black dark:hover:bg-teal-700 transition-colors flex items-center justify-center gap-2"
-                >
-                  <ArrowRightLeft size={18}/> إرسال طلب التحويل
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'pending' && (
-          <>
-          {/* ⏱️ ملخص الطلبات المعلّقة: كام طلب، الأقدم بقاله قد إيه، ومين مستني مين */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4">
-              <p className="text-[11px] font-bold text-slate-500">طلبات معلّقة</p>
-              <p className="text-2xl font-black text-slate-800 dark:text-white">{pendingStats.total}</p>
-              <p className="text-[10px] text-slate-500 mt-1">موافقة {pendingStats.pending} · شحن {pendingStats.approved} · استلام {pendingStats.shipped}</p>
-            </div>
-            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4">
-              <p className="text-[11px] font-bold text-slate-500">مطلوب منك تتحرك</p>
-              <p className="text-2xl font-black text-teal-700 dark:text-teal-300">{pendingStats.mine}</p>
-              <p className="text-[10px] text-slate-500 mt-1">طلبات قطع غيار: {pendingStats.parts}</p>
-            </div>
-            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4">
-              <p className="text-[11px] font-bold text-slate-500">أقدم طلب مستني</p>
-              <p className={`text-lg font-black mt-1 inline-block px-2 rounded-lg ${pendingStats.oldest ? AGE_CLS[pendingStats.oldest.level] : 'text-slate-400'}`}>{pendingStats.oldest ? pendingStats.oldest.text : '—'}</p>
-            </div>
-            <div className={`border rounded-2xl p-4 ${pendingStats.late ? 'bg-rose-50 border-rose-200 dark:bg-rose-900/20 dark:border-rose-800' : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700'}`}>
-              <p className="text-[11px] font-bold text-slate-500 flex items-center gap-1"><AlertTriangle size={12}/> متأخرة (أكتر من يوم)</p>
-              <p className={`text-2xl font-black ${pendingStats.late ? 'text-rose-600' : 'text-slate-800 dark:text-white'}`}>{pendingStats.late}</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2 mb-3">
-            {[
-              { id: 'all', label: `الكل (${pendingStats.total})` },
-              { id: 'mine', label: `مطلوب مني (${pendingStats.mine})` },
-              { id: 'pending', label: `مستني موافقة (${pendingStats.pending})` },
-              { id: 'approved', label: `مستني شحن (${pendingStats.approved})` },
-              { id: 'shipped', label: `في الطريق (${pendingStats.shipped})` },
-              { id: 'parts', label: `📦 قطع غيار لتذاكر/فواتير (${pendingStats.parts})` },
-              { id: 'late', label: `⏰ متأخرة (${pendingStats.late})` },
-            ].map((f) => (
-              <button key={f.id} onClick={() => setStageFilter(f.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${stageFilter === f.id ? 'bg-teal-600 text-white border-teal-600' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'}`}>
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-sm">
-                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 font-bold border-b text-[11px] uppercase">
-                  <tr>
-                    <th className="p-4">من مخزن</th>
-                    <th className="p-4">إلى مخزن</th>
-                    <th className="p-4">المنتج</th>
-                    <th className="p-4 text-center">الكمية</th>
-                    <th className="p-4">الأولوية</th>
-                    <th className="p-4">المرحلة</th>
-                    <th className="p-4">بقاله</th>
-                    <th className="p-4">بواسطة</th>
-                    <th className="p-4">ملاحظات</th>
-                    <th className="p-4">سجل</th>
-                    <th className="p-4 text-center">الإجراء</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-50 dark:divide-slate-700">
-                  {pendingRequests.length === 0 ? <tr><td colSpan="11" className="p-12 text-center text-slate-400">{stageFilter === 'all' ? 'لا توجد طلبات جارية' : 'مفيش طلبات في الفلتر ده'}</td></tr> :
-                    pendingRequests.map(req => (
-                      <tr key={req.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
-                        <td className="p-4 font-black text-teal-700 dark:text-teal-400">{warehouseMap[req.fromWarehouseId]}</td>
-                        <td className="p-4 font-black text-teal-700 dark:text-teal-400">{destName(req)}</td>
-                        <td className="p-4">
-                          {getTransferItems(req).map((it, idx) => (
-                            <div key={idx} className="mb-1 last:mb-0">
-                              <p className="font-bold text-slate-800 dark:text-white">{it.itemName} <span className="text-teal-600 dark:text-teal-400">× {it.requestedQty}</span></p>
-                              <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{it.serialNumber}</p>
-                            </div>
-                          ))}
-                        </td>
-                        <td className="p-4 text-center font-black text-lg text-slate-700 dark:text-slate-300">{totalQty(req)}</td>
-                        <td className="p-4">
-                          <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${getPriorityColor(req.priority)}`}>
-                            {req.priority === 'high' ? 'عالية' : req.priority === 'normal' ? 'عادية' : 'منخفضة'}
-                          </span>
-                        </td>
-                        <td className="p-4">
-                          <StatusBadge status={req.status} />
-                          {req.status === 'shipped' && (req.codeAttempts || 0) >= MAX_CODE_ATTEMPTS && (
-                            <p className="text-[9px] text-rose-600 mt-1">الاستلام موقوف - يحتاج كود جديد</p>
-                          )}
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{nextStep(req)}</p>
-                          {orphans.has(req.id) && (
-                            <p className="text-[10px] font-bold text-rose-600 mt-1 flex items-center gap-1"><AlertTriangle size={11}/> {req.purpose === 'ticket' ? 'التذكرة اتمسحت' : 'الفاتورة اتلغت/اتقفلت'}</p>
-                          )}
-                        </td>
-                        <td className="p-4 text-xs whitespace-nowrap">
-                          {(() => { const a = waitingAge(req.createdAt, now); return (
-                            <span className={`px-2 py-1 rounded-lg font-bold inline-flex items-center gap-1 ${AGE_CLS[a.level]}`}><Clock size={11}/> {a.text}</span>
-                          ); })()}
-                          <p className="text-[9px] text-slate-500 mt-1">اتطلب: {formatDate(req.createdAt)}</p>
-                          {req.processedAt && <p className="text-[9px] text-slate-500">اتوافق: {formatDate(req.processedAt)}</p>}
-                          {req.shippedAt && <p className="text-[9px] text-slate-500">اتشحن: {formatDate(req.shippedAt)}</p>}
-                          {req.lastReminderAt && <p className="text-[9px] text-amber-600">آخر تذكير: {formatDate(req.lastReminderAt)}</p>}
-                        </td>
-                        <td className="p-4 text-xs text-slate-500 dark:text-slate-400">
-                          <p className="font-bold text-slate-700 dark:text-slate-300 mb-0.5">{req.requestedBy}</p>
-                          <p className="text-[9px]">{formatDate(req.createdAt)}</p>
-                        </td>
-                        <td className="p-4 text-xs text-slate-500 dark:text-slate-400 max-w-[150px] truncate">
-                          {req.notes || '-'}
-                        </td>
-                        <td className="p-4">
-                          <button 
-                            onClick={() => viewTransferLog(req)}
-                            className="text-teal-600 dark:text-teal-400 hover:underline text-xs"
-                          >
-                            عرض السجل
-                          </button>
-                        </td>
-                        <td className="p-4 text-center">
-                          <div className="flex justify-center gap-2 flex-wrap">
-                            {orphans.has(req.id) && (canActOnTransfer(req) || req.requestedById === appUser.id) && (
-                              <button onClick={() => cancelOrphan(req)} className="bg-rose-600 text-white px-3 py-2 rounded-xl hover:bg-rose-700 text-xs font-bold flex items-center gap-1" title="إلغاء الطلب اليتيم">
-                                <Ban size={14}/> إلغاء الطلب
-                              </button>
-                            )}
-                            {isPartsReq(req) && req.status === 'pending' && req.requestedById === appUser.id && !orphans.has(req.id) && (
-                              <>
-                                <button onClick={() => remind(req)} className="bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 px-3 py-2 rounded-xl hover:bg-amber-500 hover:text-white text-xs font-bold flex items-center gap-1" title="تذكير مسؤول المخزن">
-                                  <BellRing size={14}/> تذكير
-                                </button>
-                                <button onClick={() => cancelOwn(req)} className="bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-3 py-2 rounded-xl hover:bg-slate-200 text-xs font-bold flex items-center gap-1" title="إلغاء طلبي">
-                                  <Ban size={14}/> إلغاء
-                                </button>
-                              </>
-                            )}
-                            {req.status === 'pending' && canActOnTransfer(req) && !orphans.has(req.id) && (
-                              <button onClick={()=>handleApprove(req)} className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-3 py-2 rounded-xl hover:bg-emerald-500 dark:hover:bg-emerald-800 hover:text-white text-xs font-bold flex items-center gap-1" title="موافقة">
-                                <Check size={16}/> موافقة
-                              </button>
-                            )}
-                            {req.status === 'approved' && canActOnTransfer(req) && (
-                              <button onClick={()=>handleShip(req)} className="bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 px-3 py-2 rounded-xl hover:bg-indigo-600 hover:text-white text-xs font-bold flex items-center gap-1" title="تم الإرسال">
-                                <Truck size={16}/> تم الإرسال
-                              </button>
-                            )}
-                            {req.status === 'shipped' && canActOnTransfer(req) && (
-                              <>
-                                <button onClick={()=>handleShowCode(req)} className="bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 px-3 py-2 rounded-xl hover:bg-amber-500 hover:text-white text-xs font-bold flex items-center gap-1" title="عرض كود الاستلام">
-                                  <KeyRound size={16}/> الكود
-                                </button>
-                                <button onClick={()=>handleReissueCode(req)} className="bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-3 py-2 rounded-xl hover:bg-slate-200 text-xs font-bold" title="إعادة إصدار كود جديد">
-                                  كود جديد
-                                </button>
-                              </>
-                            )}
-                            {req.status === 'shipped' && canReceiveTransfer(req) && (
-                              <button onClick={()=>{ setReceivingReq(req); setReceiveCodeInput(''); }} className="bg-emerald-600 text-white px-3 py-2 rounded-xl hover:bg-emerald-700 text-xs font-bold flex items-center gap-1" title="تم الاستلام">
-                                <PackageCheck size={16}/> تم الاستلام
-                              </button>
-                            )}
-                            {(req.status === 'pending' || req.status === 'approved') && canActOnTransfer(req) && (isPartsReq(req) || canReject || isMainWarehouse) && (
-                              <button onClick={()=>setRejectingReq(req)} className="bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 p-2 rounded-xl hover:bg-rose-500 dark:hover:bg-rose-800 hover:text-white" title="رفض / إلغاء">
-                                <X size={16}/>
-                              </button>
-                            )}
-                            {!(canActOnTransfer(req) || (req.status === 'shipped' && canReceiveTransfer(req))) && (
-                              <span className="bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 px-3 py-1.5 rounded-lg text-[10px] font-bold border border-amber-100 dark:border-amber-800 flex items-center gap-1 w-max">
-                                <Loader2 size={12} className="animate-spin"/> {req.status === 'shipped' ? 'في الطريق إليك' : 'بالانتظار'}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
-          </>
-        )}
+        {/* تبويب الطلبات الجارية (الملخص + الفلاتر + الجدول) */}
+      <TransferPendingTab ctx={{ AGE_CLS, MAX_CODE_ATTEMPTS, StatusBadge, activeTab, appUser, canActOnTransfer, canReceiveTransfer, canReject, cancelOrphan, cancelOwn, destName, getPriorityColor, getTransferItems, handleApprove, handleReissueCode, handleShip, handleShowCode, isMainWarehouse, isPartsReq, nextStep, now, orphans, pendingRequests, pendingStats, remind, setReceiveCodeInput, setReceivingReq, setRejectingReq, setStageFilter, stageFilter, totalQty, viewTransferLog, warehouseMap }} />
 
         {activeTab === 'history' && (
           <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden">
@@ -1210,7 +853,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50 dark:divide-slate-700">
-                  {processedRequests.length === 0 ? <tr><td colSpan="8" className="p-12 text-center text-slate-400">لا يوجد سجل للتحويلات</td></tr> :
+                  {processedRequests.length === 0 ? <tr><td colSpan={8} className="p-12 text-center text-slate-400">مفيش سجل للتحويلات</td></tr> :
                     processedRequests.map(req => (
                       <tr key={req.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                         <td className="p-4 font-bold text-slate-700 dark:text-slate-300">{warehouseMap[req.fromWarehouseId]}</td>
@@ -1219,19 +862,19 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                           {getTransferItems(req).map((it, idx) => (
                             <div key={idx} className="mb-1 last:mb-0">
                               <p className="font-bold text-slate-800 dark:text-white">{it.itemName} <span className="text-teal-600 dark:text-teal-400">× {it.requestedQty}</span></p>
-                              <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{it.serialNumber}</p>
+                              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">{it.serialNumber}</p>
                             </div>
                           ))}
                         </td>
                         <td className="p-4 text-center font-black text-slate-700 dark:text-slate-300">{totalQty(req)}</td>
                         <td className="p-4">
-                          <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${getPriorityColor(req.priority)}`}>
+                          <span className={`px-2 py-1 rounded-full text-[11px] font-bold ${getPriorityColor(req.priority)}`}>
                             {req.priority === 'high' ? 'عالية' : req.priority === 'normal' ? 'عادية' : 'منخفضة'}
                           </span>
                         </td>
                         <td className="p-4">
                           <StatusBadge status={req.status} />
-                          {req.status === 'rejected' && req.rejectReason && <p className="text-[9px] text-rose-600 dark:text-rose-400 mt-1">{req.rejectReason}</p>}
+                          {req.status === 'rejected' && req.rejectReason && <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">{req.rejectReason}</p>}
                         </td>
                         <td className="p-4">
                           <button 
@@ -1251,10 +894,10 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
                         </td>
                         <td className="p-4 text-xs text-slate-500 dark:text-slate-400">
                           <p className="font-bold text-slate-700 dark:text-slate-300 mb-0.5">{formatDate(req.receivedAt || req.processedAt || req.cancelledAt)}</p>
-                          <p className="text-[9px]">بواسطة: {req.receivedBy || req.processedBy || req.cancelledBy || '-'}</p>
-                          {req.cancelReason && <p className="text-[9px] text-slate-500">السبب: {req.cancelReason}</p>}
+                          <p className="text-[11px]">بواسطة: {req.receivedBy || req.processedBy || req.cancelledBy || '-'}</p>
+                          {req.cancelReason && <p className="text-[11px] text-slate-500">السبب: {req.cancelReason}</p>}
                           {(req.receivedAt || req.processedAt || req.cancelledAt) && req.createdAt && (
-                            <p className="text-[9px] text-teal-600">خد: {waitingAge(req.createdAt, tsMs(req.receivedAt || req.processedAt || req.cancelledAt)).text.replace(/^من /, '')}</p>
+                            <p className="text-[11px] text-teal-600">خد: {waitingAge(req.createdAt, tsMs(req.receivedAt || req.processedAt || req.cancelledAt)).text.replace(/^من /, '')}</p>
                           )}
                         </td>
                       </tr>
@@ -1328,7 +971,7 @@ export function EnhancedTransferManager({ appUser, warehouseMap, setGlobalLoadin
               </p>
               <textarea 
                 required
-                rows="3"
+                rows={3}
                 className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-rose-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold resize-none mb-4" 
                 placeholder="اكتب سبب الرفض هنا ليراه الفرع الطالب..."
                 value={rejectReason}

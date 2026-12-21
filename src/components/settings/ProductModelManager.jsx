@@ -129,7 +129,7 @@ export function ProductModelManager() {
     // بشكل تسلسلي كل الموديلات وأكواد الأعطال المرتبطة بالمنتج ده.
     const confirmed = await showConfirm(
       'تأكيد حذف المنتج',
-      'سيتم حذف هذا المنتج وكل الموديلات وأكواد الأعطال المرتبطة به نهائيًا. هل أنت متأكد؟'
+      'سيتم حذف هذا المنتج وكل الموديلات وأكواد الأعطال المرتبطة به نهائيًا. متأكد؟'
     );
     if (!confirmed) return;
 
@@ -181,7 +181,7 @@ export function ProductModelManager() {
   const deleteModel = async (modelId) => {
     const confirmed = await showConfirm(
       'تأكيد حذف الموديل',
-      'سيتم حذف هذا الموديل وكل أكواد الأعطال المرتبطة به نهائيًا. هل أنت متأكد؟'
+      'سيتم حذف هذا الموديل وكل أكواد الأعطال المرتبطة به نهائيًا. متأكد؟'
     );
     if (!confirmed) return;
 
@@ -226,7 +226,7 @@ export function ProductModelManager() {
   const deleteMainFault = async (mainFaultId) => {
     const confirmed = await showConfirm(
       'تأكيد الحذف',
-      'سيتم حذف كود العطل الرئيسي وكل الأكواد الفرعية المرتبطة به. هل أنت متأكد؟'
+      'سيتم حذف كود العطل الرئيسي وكل الأكواد الفرعية المرتبطة به. متأكد؟'
     );
     if (!confirmed) return;
 
@@ -266,7 +266,7 @@ export function ProductModelManager() {
   };
 
   const deleteSubFault = async (subFaultId) => {
-    const confirmed = await showConfirm('تأكيد الحذف', 'هل أنت متأكد من حذف كود العطل الفرعي هذا؟');
+    const confirmed = await showConfirm('تأكيد الحذف', 'متأكد إنك عايز تمسح كود العطل الفرعي هذا؟');
     if (!confirmed) return;
     await deleteDoc(doc(db, 'subFaultCodes', subFaultId));
   };
@@ -294,7 +294,7 @@ export function ProductModelManager() {
           {products.map(p => (
             <div key={p.id} className={`flex justify-between items-center p-3 rounded-xl cursor-pointer ${selectedProductId === p.id ? 'bg-teal-50 dark:bg-teal-900/30 border-teal-500 border' : 'hover:bg-slate-50'}`}>
               <button onClick={() => setSelectedProductId(p.id)} className="font-bold flex-1 text-right">{p.name}</button>
-              <button onClick={() => deleteProduct(p.id)} className="text-rose-500 p-2">🗑️</button>
+              <button onClick={() => deleteProduct(p.id)} className="text-rose-500 p-2"></button>
             </div>
           ))}
         </div>
@@ -317,7 +317,7 @@ export function ProductModelManager() {
               {models.map(m => (
                 <div key={m.id} className={`flex justify-between items-center p-3 rounded-xl cursor-pointer ${selectedModelId === m.id ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-500 border' : 'hover:bg-slate-50'}`}>
                   <button onClick={() => setSelectedModelId(m.id)} className="font-bold flex-1 text-right">{m.name}</button>
-                  <button onClick={() => deleteModel(m.id)} className="text-rose-500 p-2">🗑️</button>
+                  <button onClick={() => deleteModel(m.id)} className="text-rose-500 p-2"></button>
                 </div>
               ))}
             </div>
@@ -345,7 +345,7 @@ export function ProductModelManager() {
                   <button onClick={() => setSelectedMainFaultId(f.id)} className="flex-1 text-right">
                     <span className="font-mono font-bold">{f.code}</span> – {f.description}
                   </button>
-                  <button onClick={() => deleteMainFault(f.id)} className="text-rose-500 p-2">🗑️</button>
+                  <button onClick={() => deleteMainFault(f.id)} className="text-rose-500 p-2"></button>
                 </div>
               ))}
             </div>
@@ -374,10 +374,10 @@ export function ProductModelManager() {
                   <button onClick={() => setSelectedSubFaultId(f.id)} className="flex-1 text-right min-w-[140px]">
                     <span className="font-mono font-bold">{f.code}</span> – {f.description}
                     {f.productCode && (
-                      <span className="block text-[10px] text-rose-500 dark:text-rose-400 font-mono mt-0.5">كود المنتج: {f.productCode} {f.linkedSerial ? `✓ ${f.linkedItemName || f.linkedSerial}` : '⚠️ غير مربوط بصنف مؤكد'}</span>
+                      <span className="block text-[11px] text-rose-500 dark:text-rose-400 font-mono mt-0.5">كود المنتج: {f.productCode} {f.linkedSerial ? `${f.linkedItemName || f.linkedSerial}` : 'غير مربوط بصنف مؤكد'}</span>
                     )}
                   </button>
-                  <button onClick={() => deleteSubFault(f.id)} className="text-rose-500 p-2">🗑️</button>
+                  <button onClick={() => deleteSubFault(f.id)} className="text-rose-500 p-2"></button>
                 </div>
               ))}
             </div>
@@ -424,7 +424,7 @@ export function ProductModelManager() {
                 <div>
                   <span className="font-bold">{matchedItem.name}</span>
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-mono block">{matchedItem.serialNumber}</span>
-                  <span className="text-[10px] text-emerald-700 dark:text-emerald-300">{matchStatus === 'picked' ? 'إنت اخترته — دوس "حفظ" عشان يتربط ثابت' : matchStatus === 'linked' ? 'مربوط ثابت — التذاكر بتربط القطعة دي بالظبط' : 'تطابق مؤكد — دوس "حفظ" عشان يتربط ثابت'}</span>
+                  <span className="text-[11px] text-emerald-700 dark:text-emerald-300">{matchStatus === 'picked' ? 'إنت اخترته — دوس "حفظ" عشان يتربط ثابت' : matchStatus === 'linked' ? 'مربوط ثابت — التذاكر بتربط القطعة دي بالظبط' : 'تطابق مؤكد — دوس "حفظ" عشان يتربط ثابت'}</span>
                 </div>
                 {matchStatus !== 'linked' && <span className="text-emerald-700 dark:text-emerald-300 font-bold">{matchedItem.price} ج - متاح: {matchedItem.quantity}</span>}
               </div>

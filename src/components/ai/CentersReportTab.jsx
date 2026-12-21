@@ -14,10 +14,11 @@ import { showError } from '../../utils/alerts';
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
 const prevMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
-const money = (v) => `${Math.round(Number(v) || 0).toLocaleString()} ج`;
+const money = (v) => `${Math.round(Number(v) || 0).toLocaleString('en-US')} ج`;
 const pct = (v) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
 
 // 📄 (12) التقرير الشهري للمراكز — PDF للإدارة أو المصنع
+/** @param {Record<string, any>} props */
 export function CentersReportTab({ systemSettings }) {
   const [month, setMonth] = useState(prevMonth);
   const [rep, setRep] = useState(null);
@@ -64,10 +65,10 @@ export function CentersReportTab({ systemSettings }) {
               <tr key={r.name} className="border-t border-slate-100 dark:border-slate-700">
                 <td className="p-2 font-bold">{r.name}</td><td className="p-2 font-black text-teal-700 dark:text-teal-300">{r.score ?? '—'}</td><td className="p-2">{r.created}</td><td className="p-2">{r.completed}</td>
                 <td className="p-2">{r.open}{r.overdueOpen ? <span className="text-rose-600"> ({r.overdueOpen})</span> : ''}</td><td className="p-2">{r.avgTotal ? formatDuration(r.avgTotal) : '—'}</td><td className="p-2">{pct(r.slaRate)}</td><td className="p-2">{pct(r.repeatRate)}</td>
-                <td className="p-2">{r.satisfaction === null || r.satisfaction === undefined ? '—' : r.satisfaction.toFixed(1)}</td><td className="p-2">{money(r.dueAmount)}{r.missingRate ? ' ⚠️' : ''}</td><td className="p-2 font-bold">{money(r.balance)}</td><td className="p-2">{r.claims ? `${r.claims} · ${money(r.claimsAmount)}` : '—'}</td>
+                <td className="p-2">{r.satisfaction === null || r.satisfaction === undefined ? '—' : r.satisfaction.toFixed(1)}</td><td className="p-2">{money(r.dueAmount)}{r.missingRate ? ' ' : ''}</td><td className="p-2 font-bold">{money(r.balance)}</td><td className="p-2">{r.claims ? `${r.claims} · ${money(r.claimsAmount)}` : '—'}</td>
               </tr>
             ))}</tbody></table>
-          <p className="text-[11px] text-slate-500 mt-2">⚠️ = فيه أجهزة مالهاش سعر إصلاح ضمان في إعدادات المركز. الدرجة: SLA 35 + السرعة 25 + عدم رجوع العطل 20 + الرضا 20.</p>
+          <p className="text-[11px] text-slate-500 mt-2">= فيه أجهزة مالهاش سعر إصلاح ضمان في إعدادات المركز. الدرجة: SLA 35 + السرعة 25 + عدم رجوع العطل 20 + الرضا 20.</p>
         </div>
       )}
     </div>

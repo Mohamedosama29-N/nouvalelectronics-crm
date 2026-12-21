@@ -35,7 +35,9 @@ import { exportToPDF } from '../../utils/pdfExport';
 import { buildQueryTokens, buildSearchTokens, normalizePhone, normalizeSearch } from '../../utils/search';
 import { validators } from '../../utils/validators';
 import { useIntent } from '../../hooks/useIntent';
+import { CustomerAddModal } from './CustomerAddModal';
 
+/** @param {Record<string, any>} props */
 export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoading, appUser }) {
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
@@ -224,13 +226,13 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
     }
 
     if (bulkDeleteConfirm !== 'حذف') {
-      showError("يرجى كتابة 'حذف' لتأكيد العملية");
+      showError("من فضلك اكتب 'حذف' لتأكيد العملية");
       return;
     }
 
     const confirmed = await showConfirm(
       'تأكيد الحذف المجمع',
-      `هل أنت متأكد من حذف ${selectedItems.size} عميل بشكل نهائي؟`,
+      `متأكد إنك عايز تمسح ${selectedItems.size} عميل بشكل نهائي؟`,
       'warning',
       'نعم، احذف الكل'
     );
@@ -260,7 +262,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
       }
 
       await logUserActivity(appUser, 'حذف مجمع عملاء', `تم حذف ${deleted} عميل`);
-      showSuccess(`تم حذف ${deleted} عميل بنجاح`);
+      showSuccess(`تم حذف ${deleted} عميل`);
       
       setSelectedItems(new Set());
       setShowBulkDeleteModal(false);
@@ -271,7 +273,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
       
     } catch (error) {
       console.error("Bulk delete error:", error);
-      showError("حدث خطأ أثناء الحذف المجمع");
+      showError("حصلت مشكلة في الحذف المجمع");
     }
     setGlobalLoading(false);
   };
@@ -323,7 +325,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
         await addDoc(collection(db, 'customers'), customerData);
         
         await logUserActivity(appUser, 'إضافة عميل', `تسجيل العميل: ${newCust.name}`);
-        showSuccess("تم تسجيل العميل بنجاح");
+        showSuccess("تم تسجيل العميل");
         setShowAddModal(false);
         setNewCust({ 
           name: '', phone: '', email: '', productCategory: '', productModel: '', issue: '', notes: '',
@@ -339,7 +341,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
         if (err.code === 'permission-denied') {
           showError("خطأ في الصلاحيات: تأكد من إعدادات قواعد الأمان في Firebase");
         } else {
-          showError("حدث خطأ أثناء الحفظ: " + err.message);
+          showError("حصلت مشكلة في الحفظ: " + err.message);
         }
      }
      setGlobalLoading(false);
@@ -360,7 +362,8 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
     reader.onload = async (event) => {
       try {
         const text = event.target.result;
-        const data = parseCSV(text);
+        // parseCSV بترجع Promise لو الملف أكتر من 1000 سطر (بتشتغل في Worker)
+        const data = await parseCSV(String(text));
         let success = 0;
         let failed = 0;
 
@@ -414,7 +417,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
           await batch.commit();
         }
 
-        showSuccess(`تم استيراد ${success} عميل بنجاح، فشل ${failed}`);
+        showSuccess(`تم استيراد ${success} عميل، فشل ${failed}`);
         setLastDoc(null);
         // 🆕 مفيش داعي لإعادة تحميل يدوي - الـ onSnapshot الحي هيحدّث القائمة تلقائيًا
         customersPageCursorsRef.current = { 1: null };
@@ -443,7 +446,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
     }));
 
     if (exportData.length === 0) {
-      showError("لا توجد بيانات للتصدير");
+      showError("مفيش بيانات للتصدير");
       return;
     }
 
@@ -452,9 +455,9 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
     // كخيار لمين محتاجه للطباعة.
     if (format === 'xlsx') {
       if (exportToExcel(exportData, `Customers_${new Date().toISOString().split('T')[0]}`, 'العملاء')) {
-        showSuccess("تم تصدير ملف Excel بنجاح");
+        showSuccess("تم تصدير ملف Excel");
       } else {
-        showError("حدث خطأ أثناء التصدير");
+        showError("حصلت مشكلة في التصدير");
       }
     } else {
       await exportToPDF(
@@ -462,7 +465,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
         'تقرير العملاء',
         ['الاسم', 'الهاتف', 'البريد الإلكتروني', 'المحافظة', 'المدينة', 'العنوان', 'الوسوم', 'آخر شراء', 'عدد المشتريات', 'عدد التذاكر']
       );
-      showSuccess("تم تصدير PDF بنجاح");
+      showSuccess("تم تصدير PDF");
     }
   };
 
@@ -498,249 +501,8 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
   return (
     <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden text-right" dir="rtl">
       
-      {showAddModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-[1.5rem] p-6 w-full max-w-4xl shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
-            <div className="flex justify-between items-center mb-6 border-b pb-4">
-              <h3 className="font-black text-xl text-slate-800 dark:text-white flex items-center gap-2">
-                <UserCog className="text-teal-600"/> تسجيل بيانات عميل جديد
-              </h3>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-rose-600">
-                <X size={24}/>
-              </button>
-            </div>
-            <form onSubmit={handleAddCustomer} className="space-y-6">
-               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div>
-                     <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">اسم العميل *</label>
-                     <input 
-                       required 
-                       className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold" 
-                       value={newCust.name} 
-                       onChange={e=>setNewCust({...newCust, name:e.target.value})} 
-                       placeholder="الاسم بالكامل" 
-                     />
-                  </div>
-                  <div>
-                     <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">رقم الهاتف *</label>
-                     <input 
-                       required 
-                       className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold font-mono" 
-                       value={newCust.phone} 
-                       onChange={e=>setNewCust({...newCust, phone:e.target.value})} 
-                       placeholder="01XXXXXXXXX" 
-                     />
-                  </div>
-                  <div>
-                     <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">البريد الإلكتروني</label>
-                     <input 
-                       type="email"
-                       className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold" 
-                       value={newCust.email} 
-                       onChange={e=>setNewCust({...newCust, email:e.target.value})} 
-                       placeholder="example@domain.com" 
-                     />
-                  </div>
-               </div>
-
-               <div className="bg-sky-50 dark:bg-sky-900/30 p-4 rounded-xl border border-sky-100 dark:border-sky-800">
-                  <h4 className="font-bold text-sm text-sky-900 dark:text-sky-300 mb-3 flex items-center gap-2">
-                    <MapPin size={16}/> عنوان العميل
-                  </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                     <div>
-                        <label className="block text-xs font-bold text-sky-800 dark:text-sky-400 mb-1">المحافظة</label>
-                        <select 
-                          className="w-full border border-sky-200 dark:border-sky-800 p-3 rounded-xl focus:border-teal-500 outline-none bg-white dark:bg-slate-900 text-sm font-bold"
-                          value={newCust.governorate}
-                          onChange={e => setNewCust({...newCust, governorate: e.target.value})}
-                        >
-                           <option value="">-- اختر المحافظة --</option>
-                           {EGYPT_GOVERNORATES.map(gov => (
-                             <option key={gov} value={gov}>{gov}</option>
-                           ))}
-                        </select>
-                     </div>
-                     <div>
-                        <label className="block text-xs font-bold text-sky-800 dark:text-sky-400 mb-1">المدينة / المركز</label>
-                        <input 
-                          className="w-full border border-sky-200 dark:border-sky-800 p-3 rounded-xl focus:border-teal-500 outline-none bg-white dark:bg-slate-900 text-sm font-bold" 
-                          value={newCust.city} 
-                          onChange={e=>setNewCust({...newCust, city:e.target.value})} 
-                          placeholder="مثال: مدينة نصر" 
-                        />
-                     </div>
-                     <div>
-                        <label className="block text-xs font-bold text-sky-800 dark:text-sky-400 mb-1">العنوان بالتفصيل</label>
-                        <input 
-                          className="w-full border border-sky-200 dark:border-sky-800 p-3 rounded-xl focus:border-teal-500 outline-none bg-white dark:bg-slate-900 text-sm font-bold" 
-                          value={newCust.address} 
-                          onChange={e=>setNewCust({...newCust, address:e.target.value})} 
-                          placeholder="الشارع - العمارة - الشقة" 
-                        />
-                     </div>
-                  </div>
-               </div>
-
-               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-teal-50 dark:bg-teal-900/30 p-4 rounded-xl border border-teal-100 dark:border-teal-800">
-                  <div>
-                     <label className="block text-xs font-bold text-teal-900 dark:text-teal-300 mb-1">المنتج (التصنيف)</label>
-                     <select 
-                       className="w-full border border-teal-100 dark:border-teal-800 p-3 rounded-xl focus:border-teal-500 outline-none bg-white dark:bg-slate-900 text-sm font-bold" 
-                       value={newCust.productCategory} 
-                       onChange={e=>setNewCust({...newCust, productCategory: e.target.value, productModel: ''})}
-                     >
-                        <option value="">-- اختر المنتج --</option>
-                        {(systemSettings.productCategories || []).map((cat, idx) => (
-                           <option key={idx} value={cat.name}>{cat.name}</option>
-                        ))}
-                     </select>
-                  </div>
-                  <div>
-                     <label className="block text-xs font-bold text-teal-900 dark:text-teal-300 mb-1">الموديل</label>
-                     <select 
-                       disabled={!newCust.productCategory} 
-                       className="w-full border border-teal-100 dark:border-teal-800 p-3 rounded-xl focus:border-teal-500 outline-none bg-white dark:bg-slate-900 text-sm font-bold disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:opacity-60" 
-                       value={newCust.productModel} 
-                       onChange={e=>setNewCust({...newCust, productModel: e.target.value})}
-                     >
-                        <option value="">-- اختر الموديل --</option>
-                        {availableModels.map((mod, idx) => (
-                           <option key={idx} value={mod}>{mod}</option>
-                        ))}
-                     </select>
-                  </div>
-               </div>
-
-              <div className="bg-emerald-50 dark:bg-emerald-900/30 p-4 rounded-xl border border-emerald-100 dark:border-emerald-800">
-  <h4 className="font-bold text-sm text-emerald-900 dark:text-emerald-300 mb-3 flex items-center gap-2">
-    <Users size={16}/> تعيين المسؤولين
-  </h4>
-  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-     
-    {/* الفني المختص - ✅ من الإعدادات (systemSettings.technicians) */}
-    <div>
-      <label className="block text-xs font-bold text-emerald-800 dark:text-emerald-400 mb-1">الفني المختص</label>
-      <select 
-        className="w-full border border-emerald-200 dark:border-emerald-800 p-3 rounded-xl focus:border-teal-500 outline-none bg-white dark:bg-slate-900 text-sm font-bold"
-        value={newCust.assignedTechnician}
-        onChange={e => setNewCust({...newCust, assignedTechnician: e.target.value})}
-      >
-        <option value="">-- غير محدد --</option>
-        {/* ✅ استخدام systemSettings.technicians من الإعدادات */}
-        {(systemSettings.technicians || []).map((tech, idx) => (
-          <option key={idx} value={tech}>{tech}</option>
-        ))}
-      </select>
-    </div>
-    
-    {/* ✅ مركز الصيانة - معدل ليأخذ البيانات من systemSettings.maintenanceCenters */}
-    <div>
-      <label className="block text-xs font-bold text-emerald-800 dark:text-emerald-400 mb-1">مركز الصيانة</label>
-      <select 
-        className="w-full border border-emerald-200 dark:border-emerald-800 p-3 rounded-xl focus:border-teal-500 outline-none bg-white dark:bg-slate-900 text-sm font-bold"
-        value={newCust.assignedMaintenanceCenter}
-        onChange={e => setNewCust({...newCust, assignedMaintenanceCenter: e.target.value})}
-      >
-        <option value="">-- غير محدد --</option>
-        {(systemSettings.maintenanceCenters || []).map(center => (
-          <option key={center.value || center} value={center.value || center}>
-            {center.name || center}
-          </option>
-        ))}
-      </select>
-    </div>
-    
-    {/* الكول سنتر - يبقى كما هو من الموظفين */}
-    <div>
-      <label className="block text-xs font-bold text-emerald-800 dark:text-emerald-400 mb-1">الكول سنتر</label>
-      <select 
-        className="w-full border border-emerald-200 dark:border-emerald-800 p-3 rounded-xl focus:border-teal-500 outline-none bg-white dark:bg-slate-900 text-sm font-bold"
-        value={newCust.assignedCallCenter}
-        onChange={e => setNewCust({...newCust, assignedCallCenter: e.target.value})}
-      >
-        <option value="">-- غير محدد --</option>
-        {callCenters.map(c => (
-          <option key={c.id} value={c.id}>{c.name}</option>
-        ))}
-      </select>
-    </div>
-    
-  </div>
-</div>
-
-               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                     <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">تاريخ الميلاد</label>
-                     <input 
-                       type="date"
-                       className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold" 
-                       value={newCust.birthDate} 
-                       onChange={e=>setNewCust({...newCust, birthDate: e.target.value})} 
-                     />
-                  </div>
-                  <div>
-                     <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">رقم الهوية</label>
-                     <input 
-                       className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold" 
-                       value={newCust.idNumber} 
-                       onChange={e=>setNewCust({...newCust, idNumber: e.target.value})} 
-                       placeholder="رقم البطاقة" 
-                     />
-                  </div>
-               </div>
-
-               <div>
-                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">الوسوم</label>
-                  <input 
-                    className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold" 
-                    value={newCust.tags?.join(', ')} 
-                    onChange={e=>setNewCust({...newCust, tags: e.target.value.split(',').map(t => t.trim())})} 
-                    placeholder="وسم1, وسم2, وسم3" 
-                  />
-               </div>
-
-               <div>
-                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">العطل / المشكلة</label>
-                  <textarea 
-                    rows="2" 
-                    className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold resize-none" 
-                    value={newCust.issue} 
-                    onChange={e=>setNewCust({...newCust, issue:e.target.value})} 
-                    placeholder="وصف المشكلة التي يواجهها العميل..." 
-                  />
-               </div>
-               
-               <div>
-                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">ملاحظات إضافية</label>
-                  <textarea 
-                    rows="2"
-                    className="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-xl focus:border-teal-500 outline-none bg-slate-50 dark:bg-slate-900 text-sm font-bold resize-none" 
-                    value={newCust.notes} 
-                    onChange={e=>setNewCust({...newCust, notes:e.target.value})} 
-                    placeholder="أي تفاصيل أخرى..." 
-                  />
-               </div>
-
-               <div className="flex gap-3 pt-4 border-t">
-                  <button 
-                    type="submit" 
-                    className="flex-1 bg-teal-600 text-white py-3.5 rounded-xl font-bold hover:bg-teal-700 shadow-md transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Save size={18}/> حفظ البيانات
-                  </button>
-                  <button 
-                    type="button" 
-                    onClick={()=>setShowAddModal(false)} 
-                    className="px-6 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 py-3.5 rounded-xl font-bold hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-                  >
-                    إلغاء
-                  </button>
-               </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* مودال إضافة/تعديل عميل */}
+      <CustomerAddModal ctx={{ availableModels, callCenters, handleAddCustomer, newCust, setNewCust, setShowAddModal, showAddModal, systemSettings }} />
 
       {showBulkDeleteModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
@@ -916,7 +678,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
             </thead>
             <tbody className="divide-y divide-slate-50 dark:divide-slate-700 font-medium text-xs">
                {customers.length === 0 && !loadingData ? 
-                 <tr><td colSpan="11" className="p-10 text-center text-slate-400">لا توجد سجلات للعملاء</td></tr> : 
+                 <tr><td colSpan={11} className="p-10 text-center text-slate-400">مفيش سجلات للعملاء</td></tr> : 
                  customers.map((c) => (
                    <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                      <td className="p-4">
@@ -929,14 +691,14 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
                      </td>
                      <td className="p-4">
                         <p className="font-bold text-slate-800 dark:text-white text-sm mb-1">{c.name}</p>
-                        {c.email && <p className="text-[9px] text-slate-400">{c.email}</p>}
+                        {c.email && <p className="text-[11px] text-slate-400">{c.email}</p>}
                      </td>
                      <td className="p-4 font-mono text-slate-600 dark:text-slate-400" dir="ltr">{c.phone}</td>
                      <td className="p-4">
                         {c.productCategory ? (
                            <>
-                             <span className="inline-block bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 px-2 py-1 rounded text-[9px] font-black mb-1">{c.productCategory}</span>
-                             <p className="text-slate-600 dark:text-slate-400 text-[10px]">{c.productModel || '-'}</p>
+                             <span className="inline-block bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 px-2 py-1 rounded text-[11px] font-black mb-1">{c.productCategory}</span>
+                             <p className="text-slate-600 dark:text-slate-400 text-[11px]">{c.productModel || '-'}</p>
                            </>
                         ) : <span className="text-slate-400">-</span>}
                      </td>
@@ -944,15 +706,15 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
                      <td className="p-4 text-slate-600 dark:text-slate-400">{c.city || '-'}</td>
                      <td className="p-4">
                         <div className="space-y-1">
-                           {c.assignedTechnician && <span className="inline-block bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded text-[8px] font-bold ml-1">فني</span>}
-                           {c.assignedMaintenanceCenter && <span className="inline-block bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300 px-2 py-0.5 rounded text-[8px] font-bold ml-1">صيانة</span>}
-                           {c.assignedCallCenter && <span className="inline-block bg-cyan-50 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300 px-2 py-0.5 rounded text-[8px] font-bold">كول سنتر</span>}
+                           {c.assignedTechnician && <span className="inline-block bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded text-[11px] font-bold ml-1">فني</span>}
+                           {c.assignedMaintenanceCenter && <span className="inline-block bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300 px-2 py-0.5 rounded text-[11px] font-bold ml-1">صيانة</span>}
+                           {c.assignedCallCenter && <span className="inline-block bg-cyan-50 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300 px-2 py-0.5 rounded text-[11px] font-bold">كول سنتر</span>}
                         </div>
                      </td>
                      <td className="p-4">
                         <div className="flex flex-wrap gap-1">
                           {(c.tags || []).map(tag => (
-                            <span key={tag} className="px-1.5 py-0.5 bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 rounded text-[8px] font-bold">
+                            <span key={tag} className="px-1.5 py-0.5 bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 rounded text-[11px] font-bold">
                               {tag}
                             </span>
                           ))}
@@ -967,7 +729,7 @@ export function EnhancedCustomerManager({ systemSettings, notify, setGlobalLoadi
                      <td className="p-4 text-center">
                         <button 
                           onClick={() => { if (requirePerm(appUser, 'viewCustomerHistory')) setSelectedCustomer(c); }} 
-                          className="bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 px-3 py-1.5 rounded-lg font-bold text-[10px] hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors border border-teal-100 dark:border-teal-800 flex items-center gap-1 mx-auto"
+                          className="bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 px-3 py-1.5 rounded-lg font-bold text-[11px] hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors border border-teal-100 dark:border-teal-800 flex items-center gap-1 mx-auto"
                         >
                           <Eye size={12}/> عرض
                         </button>

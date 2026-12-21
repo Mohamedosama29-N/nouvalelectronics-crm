@@ -11,16 +11,18 @@ import { showError } from '../../utils/alerts';
 const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-4';
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
 const inp = 'border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-slate-900';
-const money = (n) => `${Math.round(Number(n) || 0).toLocaleString('ar-EG')} ج`;
+const money = (n) => `${Math.round(Number(n) || 0).toLocaleString('ar-EG-u-nu-latn')} ج`;
 const monthStart = () => { const d = new Date(); return ymdLocal(new Date(d.getFullYear(), d.getMonth(), 1)); };
 
+/** @returns {[any, any]} */
 function useServer(name, args, deps) {
-  const [st, setSt] = useState({ loading: true, data: null });
+  const [st, setSt] = useState(/** @type {Record<string, any>} */ ({ loading: true, data: null }));
   const run = () => { setSt((s) => ({ ...s, loading: true })); callServerFn(name, args).then((data) => setSt({ loading: false, data })).catch((e) => { showError(e.message); setSt({ loading: false, data: null }); }); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- بيتعاد لما الفلاتر تتغير
   useEffect(() => { const t = setTimeout(run, 0); return () => clearTimeout(t); }, deps);
   return [st, run];
 }
+/** @param {Record<string, any>} props */
 const Range = ({ from, to, setFrom, setTo, onRefresh, loading }) => (
   <div className="flex flex-wrap items-center gap-2 text-xs">
     من <input type="date" className={inp} value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -29,6 +31,7 @@ const Range = ({ from, to, setFrom, setTo, onRefresh, loading }) => (
   </div>
 );
 
+/** @param {Record<string, any>} props */
 function BranchesTab({ warehouseMap }) {
   const [from, setFrom] = useState(monthStart()); const [to, setTo] = useState(ymdLocal());
   const [st, run] = useServer('branchReport', { from, to }, [from, to]);
@@ -47,7 +50,7 @@ function BranchesTab({ warehouseMap }) {
               <tr key={r.warehouseId} className="border-b border-slate-50 dark:border-slate-700/50">
                 <td className="p-2 font-bold">{name(r.warehouseId)}<div className="h-1.5 mt-1 rounded-full bg-teal-500" style={{ width: `${((r.revenue + (r.maintenance || 0)) / maxRev) * 100}%` }} /></td>
                 <td className="p-2">{r.invoices}</td><td className="p-2 font-bold">{money(r.revenue)}</td><td className="p-2 text-slate-500">{money(r.tax || 0)}</td><td className="p-2">{money(r.maintenance || 0)}</td>
-                <td className="p-2">{money(r.cost)}{r.missingCost > 0 && <span className="text-amber-600" title="أصناف من غير سعر تكلفة"> ⚠️{r.missingCost}</span>}</td>
+                <td className="p-2">{money(r.cost)}{r.missingCost > 0 && <span className="text-amber-600" title="أصناف من غير سعر تكلفة"> {r.missingCost}</span>}</td>
                 <td className="p-2">{money(r.gross)}</td><td className="p-2 text-rose-600">{money(r.expenses)}</td>
                 <td className={`p-2 font-black ${r.net >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{money(r.net)}</td>
                 <td className="p-2 text-amber-600">{money(r.unpaid)}</td><td className="p-2">{r.tickets}</td>
@@ -57,12 +60,13 @@ function BranchesTab({ warehouseMap }) {
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-slate-500">صافي الربح = (المبيعات + فلوس الصيانة) من غير الضريبة المحصّلة عليهم المقبوضة على التذاكر − تكلفة الأصناف المباعة (من سعر التكلفة المسجّل على الصنف) − مصروفات الفرع. ⚠️ = أصناف اتباعت من غير سعر تكلفة، فالربح الحقيقي أقل من المعروض.</p>
+      <p className="text-[11px] text-slate-500">صافي الربح = (المبيعات + فلوس الصيانة) من غير الضريبة المحصّلة عليهم المقبوضة على التذاكر − تكلفة الأصناف المباعة (من سعر التكلفة المسجّل على الصنف) − مصروفات الفرع. = أصناف اتباعت من غير سعر تكلفة، فالربح الحقيقي أقل من المعروض.</p>
       {rows.length > 0 && <button type="button" onClick={() => exportToExcel(rows.map((r) => ({ 'الفرع': name(r.warehouseId), 'الفواتير': r.invoices, 'المبيعات': r.revenue, 'الضريبة': r.tax || 0, 'الصيانة': r.maintenance || 0, 'التكلفة': r.cost, 'مجمل الربح': r.gross, 'المصروفات': r.expenses, 'صافي الربح': r.net, 'آجل': r.unpaid, 'تذاكر': r.tickets })), `Branches_${from}_${to}`, 'الفروع')} className={`${btn} bg-slate-100 dark:bg-slate-700 w-fit`}>Excel</button>}
     </div>
   );
 }
 
+/** @param {Record<string, any>} props */
 function DeadStockTab({ warehouseMap }) {
   const [days, setDays] = useState(90); const [wh, setWh] = useState('');
   const [st, run] = useServer('deadStock', { days, warehouseId: wh }, [days, wh]);
@@ -86,6 +90,7 @@ function DeadStockTab({ warehouseMap }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 function CommissionsTab({ systemSettings }) {
   const [from, setFrom] = useState(monthStart()); const [to, setTo] = useState(ymdLocal());
   const [rate, setRate] = useState(() => Number(localStorage.getItem('erp_comm_rate')) || Number(systemSettings?.commissionRate) || 5);
@@ -109,6 +114,7 @@ function CommissionsTab({ systemSettings }) {
   );
 }
 
+/** @param {Record<string, any>} props */
 function WarrantyTab({ warehouseMap }) {
   const [serial, setSerial] = useState(''); const [st, setSt] = useState(null); const [busy, setBusy] = useState(false);
   const go = async (e) => { e?.preventDefault(); setBusy(true); try { setSt((await callServerFn('warrantyLookup', { serial })).rows); } catch (er) { showError(er.message); } setBusy(false); };
@@ -117,7 +123,7 @@ function WarrantyTab({ warehouseMap }) {
       <form onSubmit={go} className="flex gap-2"><input className={`${inp} flex-1`} dir="ltr" placeholder="سيريال الجهاز" value={serial} onChange={(e) => setSerial(e.target.value)} /><button type="submit" disabled={busy || serial.trim().length < 3} className={`${btn} bg-teal-600 text-white`}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />} فحص</button></form>
       {st && (st.length === 0 ? <p className="text-xs text-slate-500">السيريال ده مااتباعش من عندنا (أو اتباع قبل ما السيستم يسجّل السيريالات).</p> : st.map((r) => (
         <div key={`${r.id}-${r.serial}`} className={`rounded-xl p-3 text-xs space-y-1 border ${r.inWarranty ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-900/20' : 'border-rose-200 bg-rose-50 dark:bg-rose-900/20'}`}>
-          <p className="font-black text-sm">{r.inWarranty ? '✅ في الضمان' : '❌ خارج الضمان'} {r.warrantyEnd ? `(لحد ${r.warrantyEnd})` : '(مفيش ضمان مسجّل)'}</p>
+          <p className="font-black text-sm">{r.inWarranty ? 'في الضمان' : 'خارج الضمان'} {r.warrantyEnd ? `(لحد ${r.warrantyEnd})` : '(مفيش ضمان مسجّل)'}</p>
           <p>{r.item} · فاتورة {r.invoiceNumber} بتاريخ {r.at}</p>
           <p>العميل: {r.customer} {r.phone ? `(${r.phone})` : ''} · الفرع: {warehouseMap?.[r.warehouseId] || r.warehouseId} · البايع: {r.seller}</p>
         </div>
@@ -142,12 +148,13 @@ function PriceLogTab() {
   );
 }
 
+/** @param {Record<string, any>} props */
 function DailyTab({ systemSettings }) {
   const [day, setDay] = useState(ymdLocal());
   const [phone, setPhone] = useState(() => localStorage.getItem('erp_daily_wa') || systemSettings?.ownerPhone || '');
   const [st, run] = useServer('dailyStats', { day }, [day]);
   const d = st.data;
-  const text = useMemo(() => (d ? [`📊 ملخص يوم ${d.day} — ${systemSettings?.companyName || ''}`, `🧾 الفواتير: ${d.invoices}`, `💰 المبيعات: ${money(d.sales)}`, `🔧 الصيانة: ${money(d.maintenance || 0)}`, `💸 المصروفات: ${money(d.expenses)}`, `🎫 تذاكر جديدة: ${d.newTickets}`, `✅ أجهزة اتسلمت: ${d.delivered}`, `⚠️ أصناف تحت حد الطلب: ${d.lowStock}`].join('\n') : ''), [d, systemSettings]);
+  const text = useMemo(() => (d ? [`ملخص يوم ${d.day} — ${systemSettings?.companyName || ''}`, `الفواتير: ${d.invoices}`, `المبيعات: ${money(d.sales)}`, `الصيانة: ${money(d.maintenance || 0)}`, `المصروفات: ${money(d.expenses)}`, `تذاكر جديدة: ${d.newTickets}`, `أجهزة اتسلمت: ${d.delivered}`, `أصناف تحت حد الطلب: ${d.lowStock}`].join('\n') : ''), [d, systemSettings]);
   const wa = () => {
     try { localStorage.setItem('erp_daily_wa', phone); } catch { /* */ }
     let p = phone.replace(/\D/g, ''); if (p.startsWith('0')) p = `2${p}`;
@@ -162,6 +169,7 @@ function DailyTab({ systemSettings }) {
   );
 }
 
+/** @type {any[][]} */
 const TABS = [
   ['branches', 'الفروع وصافي الربح', BarChart3, BranchesTab],
   ['dead', 'الأصناف الراكدة', Boxes, DeadStockTab],
@@ -171,6 +179,7 @@ const TABS = [
   ['daily', 'ملخص اليوم على واتساب', MessageCircle, DailyTab],
 ];
 
+/** @param {Record<string, any>} props */
 export function ExtrasHub({ appUser, systemSettings, warehouseMap }) {
   const [tab, setTab] = useState(appUser?.role === 'admin' || appUser?.permissions?.viewReports ? 'branches' : 'warranty');
   const T = TABS.find((t) => t[0] === tab)[3];

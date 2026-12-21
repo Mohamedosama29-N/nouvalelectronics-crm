@@ -131,6 +131,7 @@ export async function mirrorDocs(coll, field, { from = 0, to = null, wheres = []
   const extra = wheres.map(([f, op, v]) => where(f, op, v));
   if (!mirrorAvailable()) {
     // من غير كاش دائم: نفس الاستعلام القديم
+    /** @type {any[]} */
     const c = [...extra, ...rangeCons(field, fromMs, toMs)];
     if (field) c.push(orderBy(field, 'desc'));
     c.push(limit(max));

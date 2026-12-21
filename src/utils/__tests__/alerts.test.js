@@ -20,6 +20,6 @@ describe('friendlyMessage (إخفاء رسائل Firebase التقنية)', () =
     expect(friendlyMessage('تفاصيل https://example.com/x كمان')).toBe('تفاصيل كمان');
   });
   it('إنجليزي تقني طويل بيتحول لرسالة عامة', () => {
-    expect(friendlyMessage('FirebaseError: Firebase: Error (auth/internal-error).')).toContain('خطأ غير متوقع');
+    expect(friendlyMessage('FirebaseError: Firebase: Error (auth/internal-error).')).toContain('مشكلة غير متوقعة');
   });
 });

@@ -41,7 +41,7 @@ export async function addPartToTicket(ticketId, part, { by = '', skipIfExists = 
         const have = Number(inv.quantity) || 0;
         name = name || inv.name;
         if (have < qty) {
-          const e = new Error(`«${name}» مش متاحة بالكمية دي في المخزن. اطلبها من «طلب قطع غيار» جوه التذكرة.`);
+          const e = /** @type {Error & { code?: string }} */ (new Error(`«${name}» مش متاحة بالكمية دي في المخزن. اطلبها من «طلب قطع غيار» جوه التذكرة.`));
           e.code = 'insufficient-stock';
           throw e;
         }

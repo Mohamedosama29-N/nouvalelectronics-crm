@@ -1,7 +1,9 @@
 // 📊 غلاف حوالين Firestore بيعدّ القراءات والكتابات (كل الكود بيستورد 'firebase/firestore' زي ما هو،
 // وvite بيحوّله للملف ده — شوف vite.config.js). مفيش أي تغيير في السلوك.
 export * from '@firebase/firestore';
-import * as F from '@firebase/firestore';
+import * as FSDK from '@firebase/firestore';
+/** @type {any} الغلاف ده بيمرّر أي باراميترات للمكتبة زي ما هي */
+const F = FSDK;
 import { countReads, countWrites } from '../utils/readMeter';
 import { clearExhausted, isQuotaError, markExhausted, quotaBlocked, quotaStatus } from '../utils/quotaGuard';
 
@@ -11,6 +13,7 @@ const STAMPED = new Set(['tickets', 'transactions', 'inventory', 'transfers', 'r
 const collOf = (ref) => { try { const segs = ref?._key?.path?.segments || ref?._path?.segments || String(ref?.path || '').split('/'); return segs.length >= 2 ? segs[segs.length - 2] : segs[0]; } catch { return ''; } };
 const plain = (d) => d && typeof d === 'object' && !Array.isArray(d) && Object.getPrototypeOf(d) === Object.prototype;
 const stamp = (ref, data) => (STAMPED.has(collOf(ref)) && plain(data) && !('updatedAt' in data) ? { ...data, updatedAt: F.serverTimestamp() } : data);
+/** @returns {any[]} */
 const stampArgs = (a) => (a.length >= 2 && plain(a[1]) ? [a[0], stamp(a[0], a[1]), ...a.slice(2)] : a);
 
 // 🛡️ لو حصة القراءات خلصت: نقرا من النسخة المحفوظة على الجهاز بدل ما الشاشة تقع

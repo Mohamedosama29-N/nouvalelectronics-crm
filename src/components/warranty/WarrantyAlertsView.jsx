@@ -15,6 +15,7 @@ import { sendWebhookNotification } from '../../utils/communications';
 import { exportToCSV } from '../../utils/exportUtils';
 import { whatsappLink } from '../../ai/ticketAssist';
 
+/** @param {Record<string, any>} props */
 export function WarrantyAlertsView({ systemSettings }) {
   const [loading, setLoading] = useState(true);
   const [warrantyItems, setWarrantyItems] = useState([]);
@@ -48,7 +49,7 @@ export function WarrantyAlertsView({ systemSettings }) {
             if (!item.warrantyEndDate) return;
             const endDate = new Date(item.warrantyEndDate);
             if (endDate <= windowEnd) {
-              const daysLeft = Math.ceil((endDate - today) / (1000 * 60 * 60 * 24));
+              const daysLeft = Math.ceil((+endDate - +today) / (1000 * 60 * 60 * 24));
               results.push({
                 id: `${d.id}_${item.id || item.serialNumber}`,
                 name: item.name,
@@ -84,7 +85,7 @@ export function WarrantyAlertsView({ systemSettings }) {
       items: warrantyItems
     });
     setSendingAlert(false);
-    if (ok) showSuccess("تم إرسال تنبيه الضمان بنجاح");
+    if (ok) showSuccess("تم إرسال تنبيه الضمان");
     else showError("فشل إرسال التنبيه، تأكد من رابط الـ Webhook");
   };
 
@@ -127,7 +128,7 @@ export function WarrantyAlertsView({ systemSettings }) {
 
       {!config.enabled && (
         <div className="p-4 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-xs font-bold">
-          ⚠️ ميزة تنبيهات الضمان متوقفة حاليًا. فعّلها من الإعدادات العامة.
+          ميزة تنبيهات الضمان متوقفة حاليًا. فعّلها من الإعدادات العامة.
         </div>
       )}
 
@@ -177,7 +178,7 @@ export function WarrantyAlertsView({ systemSettings }) {
               </tr>
             ))}
             {warrantyItems.length === 0 && (
-              <tr><td colSpan="7" className="p-8 text-center text-slate-400">لا توجد منتجات قريبة من انتهاء الضمان حاليًا</td></tr>
+              <tr><td colSpan={7} className="p-8 text-center text-slate-400">مفيش منتجات قريبة من انتهاء الضمان حاليًا</td></tr>
             )}
           </tbody>
         </table>

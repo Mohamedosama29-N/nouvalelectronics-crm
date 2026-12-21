@@ -27,6 +27,7 @@ import { DB_IS_TURSO } from '../../utils/serverSession';
 import { AUTH_MODE, USE_LOGIN_FUNCTION, authErrorMessage, firebaseEmailLogin, migrateAfterLegacyLogin, sendResetLink } from '../../utils/secureAuth';
 import { workHoursCheck } from '../../utils/permissions';
 
+/** @param {Record<string, any>} props */
 export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, onRetry, isConnecting, firebaseError }) {
   const [email, setEmail] = useState(() => { try { return localStorage.getItem('last_email') || ''; } catch { return ''; } });
   const [pass, setPass] = useState('');
@@ -49,9 +50,8 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
     try {
       // في الدخول الآمن Firebase نفسه بيبعت رابط تغيير الباسورد (مجاني)
       if (AUTH_MODE === 'firebase') await sendResetLink(resetEmail).catch(() => {});
-      else await requestPasswordReset(resetEmail, {
-        emailWebhookUrl: systemSettings?.emailWebhookUrl,
-      });
+      // السيرفر بياخد رابط الإيميل من الإعدادات بنفسه (server/functions.js)
+      else await requestPasswordReset(resetEmail);
       // بنعرض نفس الرسالة سواء الإيميل موجود أو لأ (أمان: منمنعش حد يكتشف
       // إيميلات مسجلة في النظام عن طريق تجربة شاشة الاستعادة)
       setResetSent(true);
@@ -163,12 +163,12 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
     setError('');
     
     if (!fbReady) {
-      setError("يرجى الانتظار حتى يتم الاتصال بالخادم...");
-      return notify("يرجى الانتظار حتى يتم الاتصال بالخادم...", "warn");
+      setError("من فضلك استنى حتى يتم الاتصال بالخادم...");
+      return notify("من فضلك استنى حتى يتم الاتصال بالخادم...", "warn");
     }
     if (!email || !pass) {
-      setError("الرجاء إدخال البريد الإلكتروني وكلمة المرور");
-      return notify("الرجاء إدخال البريد الإلكتروني وكلمة المرور", "warn");
+      setError("من فضلك اكتب البريد الإلكتروني وكلمة المرور");
+      return notify("من فضلك اكتب البريد الإلكتروني وكلمة المرور", "warn");
     }
     
     setLoading(true);
@@ -311,8 +311,8 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
            await logUserActivity(userWithId, 'تسجيل دخول', 'قام بتسجيل الدخول إلى النظام');
         } else {
            registerFailedAttempt(email);
-           setError("كلمة المرور غير صحيحة، يرجى المحاولة مرة أخرى.");
-           showError("كلمة المرور غير صحيحة، يرجى المحاولة مرة أخرى.");
+           setError("كلمة المرور غير صحيحة، من فضلك حاول مرة أخرى.");
+           showError("كلمة المرور غير صحيحة، من فضلك حاول مرة أخرى.");
         }
       }
     } catch (err) {
@@ -339,7 +339,7 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
         <div className="bg-white dark:bg-slate-800 p-10 rounded-[2rem] w-full max-w-md shadow-2xl text-center">
           <Loader2 className="w-12 h-12 animate-spin text-teal-600 mx-auto mb-4" />
           <p className="text-lg font-bold text-slate-800 dark:text-white">جاري الاتصال بقاعدة البيانات...</p>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">يرجى الانتظار</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">من فضلك استنى</p>
         </div>
       </div>
     );
@@ -382,7 +382,7 @@ export function LoginScreen({ fbReady, onLoginSuccess, systemSettings, notify, o
            </div>
         </div>
         <h1 className="text-2xl font-black text-center text-slate-800 dark:text-white mb-1">{systemSettings?.systemName || 'نوڤال ERP'}</h1>
-        <p className="text-center text-slate-500 dark:text-slate-400 text-[10px] mb-8 font-bold uppercase tracking-widest">Enterprise Management Portal</p>
+        <p className="text-center text-slate-500 dark:text-slate-400 text-[11px] mb-8 font-bold uppercase tracking-widest">Enterprise Management Portal</p>
         
         {error && (
           <div className="mb-4 p-3 bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2">

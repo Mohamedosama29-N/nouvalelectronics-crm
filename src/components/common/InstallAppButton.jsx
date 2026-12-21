@@ -7,19 +7,20 @@ let deferred = null;
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; window.dispatchEvent(new Event('erp:installable')); });
 }
-const standalone = () => typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true);
+const standalone = () => typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || /** @type {any} */ (window.navigator).standalone === true);
 const ua = () => (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
 const isIOS = () => /iphone|ipad|ipod/i.test(ua());
 
 // لو المتصفح مطلّعش نافذة التثبيت لوحده، بنقول الطريقة حسب المتصفح
 function manualInstallSteps() {
   const u = ua();
-  if (isIOS()) return 'على الآيفون: افتح الموقع من Safari ← زرار المشاركة ⬆️ تحت ← «إضافة إلى الشاشة الرئيسية» ← «إضافة».';
-  if (/SamsungBrowser/i.test(u)) return 'في متصفح سامسونج: اضغط القايمة ☰ تحت ← «إضافة الصفحة إلى» ← «الشاشة الرئيسية». أو افتح الموقع من Chrome وهيظهر «تثبيت التطبيق».';
+  if (isIOS()) return 'على الآيفون: افتح الموقع من Safari ← زرار المشاركة تحت ← «إضافة إلى الشاشة الرئيسية» ← «إضافة».';
+  if (/SamsungBrowser/i.test(u)) return 'في متصفح سامسونج: اضغط القايمة تحت ← «إضافة الصفحة إلى» ← «الشاشة الرئيسية». أو افتح الموقع من Chrome وهيظهر «تثبيت التطبيق».';
   if (/Android/i.test(u)) return 'على أندرويد من Chrome: اضغط ⋮ فوق ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».';
   return 'على الكمبيوتر من Chrome أو Edge: اضغط أيقونة التثبيت ⊕ في آخر شريط العنوان، أو ⋮ ← «تثبيت نوڤال».';
 }
 
+/** @param {Record<string, any>} props */
 export function InstallAppButton({ className = '', variant = 'teal' }) {
   const [can, setCan] = useState(() => !!deferred);
   const [installed, setInstalled] = useState(() => standalone());

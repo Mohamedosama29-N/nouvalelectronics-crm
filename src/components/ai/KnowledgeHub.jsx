@@ -35,6 +35,7 @@ function usePool(appUser) {
 }
 
 // ================================================================ (18) البحث بالمعنى
+/** @param {Record<string, any>} props */
 function SearchTab({ appUser, systemSettings }) {
   const pool = usePool(appUser);
   const [kb, setKb] = useState(null);
@@ -96,6 +97,7 @@ function SearchTab({ appUser, systemSettings }) {
 
 // ================================================================ (6) قاعدة المعرفة
 const EMPTY = { title: '', device: '', model: '', faultCode: '', symptoms: '', cause: '', steps: '', parts: '', typicalCost: '' };
+/** @param {Record<string, any>} props */
 function KbTab({ appUser, systemSettings }) {
   const pool = usePool(appUser);
   const [list, setList] = useState(null);
@@ -147,7 +149,7 @@ function KbTab({ appUser, systemSettings }) {
           <div className="grid md:grid-cols-2 gap-2">{F('symptoms', 'الأعراض')}{F('cause', 'السبب')}</div>
           <label className="text-xs font-bold block">خطوات الفحص والإصلاح (خطوة في كل سطر)<textarea rows={5} className={`${inp} w-full mt-1`} value={form.steps} onChange={(e) => setForm({ ...form, steps: e.target.value })} /></label>
           <div className="grid md:grid-cols-2 gap-2">{F('parts', 'القطع (افصل بفاصلة)')}{F('typicalCost', 'التكلفة المعتادة', { type: 'number', min: 0 })}</div>
-          {form.tips && <p className="text-xs text-slate-500">💡 {form.tips}</p>}
+          {form.tips && <p className="text-xs text-slate-500">{form.tips}</p>}
           <div className="flex flex-wrap gap-2 justify-end">
             <button type="button" onClick={() => setForm(null)} className={`${btn} bg-slate-100 dark:bg-slate-700`}>إلغاء</button>
             {aiOn && <button type="button" onClick={polish} disabled={busy === 'ai'} className={`${btn} bg-violet-600 text-white`}>{busy === 'ai' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} صياغة ذكية</button>}
@@ -174,14 +176,14 @@ function KbTab({ appUser, systemSettings }) {
         <h3 className="font-black text-sm">المقالات ({list ? list.length : '…'})</h3>
         {!list ? <Loader2 className="animate-spin text-indigo-500" /> : shown.length === 0 ? <p className="text-xs text-slate-400">لسه مفيش مقالات. احفظ حلول من التذاكر المقفولة أو حوّل الاقتراحات اللي فوق.</p> : shown.map((a) => (
           <details key={a.id} className="border-t border-slate-100 dark:border-slate-700 pt-2 text-xs">
-            <summary className="cursor-pointer flex flex-wrap items-center gap-2"><b>{a.title}</b>{a.faultCode && <span className="font-mono text-slate-400">{a.faultCode}</span>}{a.helpful > 0 && <span className="text-emerald-600">👍 {a.helpful}</span>}{a.fromTicket && <span className="text-slate-400">من {a.fromTicket}</span>}</summary>
+            <summary className="cursor-pointer flex flex-wrap items-center gap-2"><b>{a.title}</b>{a.faultCode && <span className="font-mono text-slate-400">{a.faultCode}</span>}{a.helpful > 0 && <span className="text-emerald-600">{a.helpful}</span>}{a.fromTicket && <span className="text-slate-400">من {a.fromTicket}</span>}</summary>
             <div className="mt-1 space-y-1">
               {a.symptoms && <p><b>الأعراض:</b> {a.symptoms}</p>}
               {a.cause && <p><b>السبب:</b> {a.cause}</p>}
               {(a.steps || []).length > 0 && <ol className="list-decimal pr-5">{a.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>}
               {(a.parts || []).length > 0 && <p><b>القطع:</b> {a.parts.join('، ')}</p>}
               <div className="flex gap-2 pt-1">
-                <button type="button" onClick={() => helpful(a)} className={`${btn} bg-emerald-50 text-emerald-700`}>👍 مفيد</button>
+                <button type="button" onClick={() => helpful(a)} className={`${btn} bg-emerald-50 text-emerald-700`}>مفيد</button>
                 <button type="button" onClick={() => toForm(a)} className={`${btn} bg-slate-100 dark:bg-slate-700`}><Pencil size={12} /> تعديل</button>
                 <button type="button" onClick={() => archive(a)} className={`${btn} text-rose-600`}><Archive size={12} /> أرشفة</button>
               </div>
@@ -194,6 +196,7 @@ function KbTab({ appUser, systemSettings }) {
 }
 
 // ================================================================ (16) توقع حجم التذاكر
+/** @param {Record<string, any>} props */
 function ForecastTab({ appUser, warehouses }) {
   const [tickets, setTickets] = useState(null);
   const [stale, setStale] = useState(null);
@@ -219,7 +222,7 @@ function ForecastTab({ appUser, warehouses }) {
   if (!f.enough) return <div className={`${card} flex flex-wrap items-center gap-3`}><p className="text-sm flex-1">{stale || 'محتاجين تاريخ أكتر (على الأقل 10 تذاكر في آخر 16 أسبوع) عشان نتوقع.'}</p><button type="button" onClick={() => setReload((r) => r + 1)} className={`${btn} bg-slate-100 dark:bg-slate-700`}><RefreshCw size={14} /> جرّب تاني</button></div>;
   const recent = f.history.slice(-28);
   const max = Math.max(...recent.map((h) => h.count), ...f.forecast.map((x) => x.high), 1);
-  const day = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('ar-EG', { day: 'numeric', month: 'numeric' });
+  const day = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'numeric' });
   return (
     <div className="space-y-4">
       <div className={`${card} flex flex-wrap items-center gap-3`}>
@@ -232,7 +235,7 @@ function ForecastTab({ appUser, warehouses }) {
         <div className={card}><b className="block text-2xl">{f.next7}</b>تذكرة متوقعة الأسبوع الجاي</div>
         <div className={card}><b className={`block text-2xl ${f.changePct > 0.1 ? 'text-rose-600' : f.changePct < -0.1 ? 'text-emerald-600' : ''}`}>{f.changePct === null ? '—' : `${f.changePct > 0 ? '+' : ''}${Math.round(f.changePct * 100)}%`}</b>عن آخر 7 أيام ({f.last7})</div>
         <div className={card}><b className="block text-2xl">{WEEKDAYS[f.peak.wd]}</b>أزحم يوم ({Math.round(f.peak.expected)} تذكرة)</div>
-        <div className={card}><b className="block text-2xl">{f.trendPerWeek > 0 ? '↗' : f.trendPerWeek < 0 ? '↘' : '→'} {Math.abs(f.trendPerWeek).toFixed(1)}</b>الاتجاه (تذكرة/يوم كل أسبوع)</div>
+        <div className={card}><b className="block text-2xl">{f.trendPerWeek > 0 ? '' : f.trendPerWeek < 0 ? '' : '→'} {Math.abs(f.trendPerWeek).toFixed(1)}</b>الاتجاه (تذكرة/يوم كل أسبوع)</div>
       </div>
       <div className={card}>
         <h3 className="font-black text-sm mb-3">آخر 4 أسابيع والتوقع لأسبوعين</h3>
@@ -259,6 +262,7 @@ function ForecastTab({ appUser, warehouses }) {
 }
 
 // ================================================================ (11) تلاعب الضمان
+/** @param {Record<string, any>} props */
 function FraudTab({ appUser }) {
   const pool = usePool(appUser);
   const [src, setSrc] = useState(null);
@@ -272,7 +276,7 @@ function FraudTab({ appUser }) {
         <button type="button" onClick={() => exportToExcel(rows.map((r) => ({ 'التذكرة': r.ticket.ticketNumber, 'الجهاز': r.ticket.device, 'السيريال': r.ticket.deviceSerial, 'الدرجة': r.score, 'المستوى': FRAUD_LEVELS[r.level].label, 'الأسباب': r.signals.map((s) => s.label).join(' | ') })), 'Warranty_Review', 'مراجعة الضمان')} className={`${btn} bg-slate-100 dark:bg-slate-700`}>Excel</button>
       </div>
       <p className="text-[11px] text-slate-500">بنقارن بفواتير البيع وسجل الأجهزة والتذاكر السابقة وتحليل الصور. دي مؤشرات للمراجعة بس، مش اتهام.</p>
-      {rows.length === 0 ? <p className="text-xs text-emerald-600">كل تذاكر الضمان الأخيرة شكلها طبيعي ✅</p> : rows.map((r) => (
+      {rows.length === 0 ? <p className="text-xs text-emerald-600">كل تذاكر الضمان الأخيرة شكلها طبيعي </p> : rows.map((r) => (
         <div key={r.ticket.id} className="border-t border-slate-100 dark:border-slate-700 pt-2 text-xs flex flex-wrap items-start justify-between gap-2">
           <div>
             <p><button type="button" onClick={() => openTicket(r.ticket.id)} className="font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:underline">{r.ticket.ticketNumber}</button> · {r.ticket.device} · <span className="font-mono">{r.ticket.deviceSerial || 'من غير سيريال'}</span></p>
@@ -287,6 +291,7 @@ function FraudTab({ appUser }) {
 
 // ================================================================ (9) مزاج العملاء
 let logsCache = { at: 0, list: null };
+/** @param {Record<string, any>} props */
 function MoodTab({ appUser }) {
   const pool = usePool(appUser);
   const [logs, setLogs] = useState(null);
@@ -311,7 +316,7 @@ function MoodTab({ appUser }) {
     <div className={`${card} space-y-2`}>
       <h3 className="font-black text-sm">عملاء محتاجين اهتمام ({rows.length})</h3>
       <p className="text-[11px] text-slate-500">من كلامهم في سجل التواصل، والشكاوى، والتقييمات، والتذاكر المتأخرة أو اللي رجعت تاني. الأحدث له وزن أكبر.</p>
-      {rows.length === 0 ? <p className="text-xs text-emerald-600">مفيش عملاء زعلانين دلوقتي 🎉</p> : rows.map((r) => {
+      {rows.length === 0 ? <p className="text-xs text-emerald-600">مفيش عملاء زعلانين دلوقتي </p> : rows.map((r) => {
         const m = MOODS[r.mood.label];
         const wa = whatsappLink(r.phone, `أهلاً${r.name ? ` أستاذ/ة ${String(r.name).split(/\s+/)[0]}` : ''}، بنطمّن على حضرتك وعايزين نتأكد إن كل حاجة تمام معانا. لو فيه أي مشكلة إحنا تحت أمرك.`);
         const lastOpen = r.tickets.find((t) => t.id && !['delivered_to_customer', 'rejected_and_delivered'].includes(t.status));
@@ -334,6 +339,7 @@ function MoodTab({ appUser }) {
   );
 }
 
+/** @type {any[][]} */
 const TABS = [
   ['search', 'البحث بالمعنى', <Search size={14} key="i" />],
   ['kb', 'قاعدة المعرفة', <BookOpen size={14} key="i" />],
@@ -343,6 +349,7 @@ const TABS = [
 ];
 
 // 🧠 قاعدة المعرفة والتحليلات الذكية
+/** @param {Record<string, any>} props */
 export function KnowledgeHub({ appUser, systemSettings, warehouses = [] }) {
   const [tab, setTab] = useState('search');
   const tabs = TABS.filter((t) => !t[3] || t[3](appUser));

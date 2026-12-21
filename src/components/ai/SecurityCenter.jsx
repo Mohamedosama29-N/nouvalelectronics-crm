@@ -25,11 +25,12 @@ const show = (v) => {
 };
 
 // ================================================================ (55) النسخ الاحتياطي
+/** @param {Record<string, any>} props */
 function BackupTab({ appUser, systemSettings }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);
-  const [cfg, setCfg] = useState({ backupReminderDays: systemSettings?.backupReminderDays || 7, complaintsSupervisor: systemSettings?.complaintsSupervisor || '' });
+  const [cfg, setCfg] = useState(/** @type {Record<string, any>} */ ({ backupReminderDays: systemSettings?.backupReminderDays || 7, complaintsSupervisor: systemSettings?.complaintsSupervisor || '' }));
   const [now] = useState(() => new Date());
   const due = backupDue(systemSettings, now);
   const info = systemSettings?.backupInfo;
@@ -48,12 +49,12 @@ function BackupTab({ appUser, systemSettings }) {
       <div className={`${card} space-y-3`}>
         <div className={`rounded-xl p-3 text-sm font-bold flex items-center gap-2 ${due.due ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-300' : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300'}`}>
           {due.due ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}
-          {due.days === null ? 'لسه متعملتش نسخة احتياطية كاملة.' : `آخر نسخة من ${due.days} يوم${info?.lastBy ? ` (${info.lastBy})` : ''}${info?.docs ? ` · ${info.docs.toLocaleString()} سجل · ${info.sizeKb?.toLocaleString()} KB` : ''}.`}
+          {due.days === null ? 'لسه متعملتش نسخة احتياطية كاملة.' : `آخر نسخة من ${due.days} يوم${info?.lastBy ? ` (${info.lastBy})` : ''}${info?.docs ? ` · ${info.docs.toLocaleString('en-US')} سجل · ${info.sizeKb?.toLocaleString('en-US')} KB` : ''}.`}
         </div>
         <p className="text-xs text-slate-500">النسخة ملف JSON بيتنزل على جهازك وفيه {BACKUP_COLLECTIONS.length} جدول (المخزون، الفواتير، التذاكر، العملاء، الموظفين، الإعدادات، المشتريات، الشكاوى…). مجانية تمامًا. احفظها في مكان آمن (فلاشة أو Google Drive).</p>
         <button type="button" onClick={run} disabled={busy} className={`${btn} bg-teal-600 text-white`}>{busy ? <Loader2 size={14} className="animate-spin" /> : <HardDriveDownload size={14} />} اعمل نسخة احتياطية دلوقتي</button>
         {progress && <p className="text-xs text-slate-500">جاري: {progress.name} ({progress.step}/{progress.total}) · {progress.docs} سجل</p>}
-        {result && <p className="text-xs text-emerald-700">✅ {result.total.toLocaleString()} سجل · {result.sizeKb.toLocaleString()} KB{result.errors.length ? ` · ⚠️ ${result.errors.length} جدول معرفتش أقراه: ${result.errors.map((e) => e.name).join('، ')}` : ''}</p>}
+        {result && <p className="text-xs text-emerald-700">{result.total.toLocaleString('en-US')} سجل · {result.sizeKb.toLocaleString('en-US')} KB{result.errors.length ? ` · ${result.errors.length} جدول معرفتش أقراه: ${result.errors.map((e) => e.name).join('، ')}` : ''}</p>}
       </div>
       <div className={`${card} flex flex-wrap items-end gap-3`}>
         <label className="text-xs font-bold">ذكّرني بالنسخة كل (يوم)<input type="number" min="1" max="60" className={`${inp} block mt-1 w-24`} value={cfg.backupReminderDays} onChange={(e) => setCfg({ ...cfg, backupReminderDays: e.target.value })} /></label>
@@ -66,9 +67,10 @@ function BackupTab({ appUser, systemSettings }) {
 }
 
 // ================================================================ (3) الاسترجاع من ملف
+/** @param {Record<string, any>} props */
 function RestoreCard({ appUser }) {
   const [file, setFile] = useState(null);
-  const [sel, setSel] = useState({});
+  const [sel, setSel] = useState(/** @type {Record<string, any>} */ ({}));
   const [mode, setMode] = useState('missing');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
@@ -91,7 +93,7 @@ function RestoreCard({ appUser }) {
     if (!chosen.length) return showError('اختار جدول واحد على الأقل');
     const sens = chosen.filter((k) => SENSITIVE.has(k));
     const ok = await showConfirm('تأكيد الاسترجاع',
-      `${mode === 'overwrite' ? '⚠️ هيرجّع المستندات زي ما كانت في النسخة ويكتب فوق التعديلات اللي بعدها.' : 'هيضيف المستندات اللي اتمسحت بس، ومش هيلمس الموجود.'}\n${chosen.length} جدول · حوالي ${writes.toLocaleString()} كتابة${sens.length ? `\nجداول حساسة: ${sens.join('، ')}` : ''}\n\nيفضّل تعمل نسخة احتياطية جديدة الأول.`);
+      `${mode === 'overwrite' ? 'هيرجّع المستندات زي ما كانت في النسخة ويكتب فوق التعديلات اللي بعدها.' : 'هيضيف المستندات اللي اتمسحت بس، ومش هيلمس الموجود.'}\n${chosen.length} جدول · حوالي ${writes.toLocaleString('en-US')} كتابة${sens.length ? `\nجداول حساسة: ${sens.join('، ')}` : ''}\n\nيفضّل تعمل نسخة احتياطية جديدة الأول.`);
     if (!ok) return;
     setBusy(true);
     try { setDone(await restoreBackup(file.payload, { collections: chosen, mode, onProgress: setProgress })); showSuccess('الاسترجاع خلص'); }
@@ -105,7 +107,7 @@ function RestoreCard({ appUser }) {
       <label className={`${btn} bg-slate-100 dark:bg-slate-700 w-fit cursor-pointer`}><Upload size={14} /> اختار ملف النسخة (.json)<input type="file" accept="application/json,.json" className="hidden" onChange={onFile} aria-label="ملف النسخة الاحتياطية" /></label>
       {file && (
         <>
-          <p className="text-xs text-slate-500">{file.name} · اتعملت {file.meta.createdAt ? new Date(file.meta.createdAt).toLocaleString('ar-EG') : '—'}{file.meta.createdBy ? ` بواسطة ${file.meta.createdBy}` : ''}</p>
+          <p className="text-xs text-slate-500">{file.name} · اتعملت {file.meta.createdAt ? new Date(file.meta.createdAt).toLocaleString('ar-EG-u-nu-latn') : '—'}{file.meta.createdBy ? ` بواسطة ${file.meta.createdBy}` : ''}</p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-1 text-xs">
             {Object.entries(file.counts).map(([k, c]) => (
               <label key={k} className={`flex items-center gap-1 rounded-lg px-2 py-1 ${SENSITIVE.has(k) ? 'bg-amber-50 dark:bg-amber-900/20' : 'bg-slate-50 dark:bg-slate-900/40'}`}>
@@ -117,10 +119,10 @@ function RestoreCard({ appUser }) {
             <label className="flex items-center gap-1"><input type="radio" name="rmode" checked={mode === 'missing'} onChange={() => setMode('missing')} /> رجّع المفقود بس (أأمن)</label>
             <label className="flex items-center gap-1"><input type="radio" name="rmode" checked={mode === 'overwrite'} onChange={() => setMode('overwrite')} /> رجّع كل حاجة زي النسخة (بيكتب فوق التعديلات)</label>
           </div>
-          {writes > FREE_WRITES_PER_DAY * 0.8 && <p className="text-xs text-amber-700">⚠️ حوالي {writes.toLocaleString()} كتابة — الحد المجاني {FREE_WRITES_PER_DAY.toLocaleString()} في اليوم. قسّم الجداول على أكتر من يوم.</p>}
+          {writes > FREE_WRITES_PER_DAY * 0.8 && <p className="text-xs text-amber-700">حوالي {writes.toLocaleString('en-US')} كتابة — الحد المجاني {FREE_WRITES_PER_DAY.toLocaleString('en-US')} في اليوم. قسّم الجداول على أكتر من يوم.</p>}
           <button type="button" onClick={run} disabled={busy || !chosen.length} className={`${btn} bg-rose-600 text-white`}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} ابدأ الاسترجاع</button>
           {progress && <p className="text-xs text-slate-500">{progress.name} ({progress.step}/{progress.total}) · {progress.phase === 'check' ? 'بشوف الموجود…' : `${progress.written}/${progress.of}`}</p>}
-          {done && <div className="text-xs space-y-0.5">{Object.entries(done).map(([k, r]) => <p key={k}>✅ {k}: اترجع {r.written}{r.skipped ? ` · موجود قبل كده ${r.skipped}` : ''}</p>)}</div>}
+          {done && <div className="text-xs space-y-0.5">{Object.entries(done).map(([k, r]) => <p key={k}>{k}: اترجع {r.written}{r.skipped ? ` · موجود قبل كده ${r.skipped}` : ''}</p>)}</div>}
         </>
       )}
     </div>
@@ -128,6 +130,7 @@ function RestoreCard({ appUser }) {
 }
 
 // ================================================================ (56) سجل التعديلات مع التراجع
+/** @param {Record<string, any>} props */
 function AuditTab({ appUser }) {
   const [list, setList] = useState(null);
   const [coll, setColl] = useState('all');
@@ -172,7 +175,7 @@ function AuditTab({ appUser }) {
           <div key={e.id} className={`border rounded-xl p-3 text-xs space-y-1 ${e.reverted ? 'opacity-60 border-slate-100 dark:border-slate-700' : 'border-slate-200 dark:border-slate-700'}`}>
             <div className="flex flex-wrap items-center gap-2">
               <b>{e.label}</b><span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700">{COLL_LABELS[e.coll] || e.coll}</span>
-              <span className="text-slate-500">{e.by} · {at ? at.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+              <span className="text-slate-500">{e.by} · {at ? at.toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
               {e.reverted && <span className="text-amber-600 font-bold">اترجع{e.revertedBy ? ` (${e.revertedBy})` : ''}</span>}
               {!e.reverted && canRevert && <button type="button" disabled={busy === e.id} onClick={() => revert(e)} className={`${btn} bg-amber-500 text-white mr-auto`}>{busy === e.id ? <Loader2 size={12} className="animate-spin" /> : <Undo2 size={12} />} تراجع</button>}
             </div>
@@ -187,16 +190,18 @@ function AuditTab({ appUser }) {
 }
 
 // ================================================================ (5) استهلاك الخطة المجانية
+/** @param {Record<string, any>} props */
 const Bar = ({ used, limit, label }) => {
   const u = usageLevel(used, limit);
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-xs"><b>{label}</b><span>{Math.round(used).toLocaleString()} / {limit.toLocaleString()} ({Math.round(u.pct * 100)}%)</span></div>
+      <div className="flex justify-between text-xs"><b>{label}</b><span>{Math.round(used).toLocaleString('en-US')} / {limit.toLocaleString('en-US')} ({Math.round(u.pct * 100)}%)</span></div>
       <div className="h-3 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden"><div className={`h-full ${u.level === 'danger' ? 'bg-rose-500' : u.level === 'warn' ? 'bg-amber-500' : 'bg-teal-500'}`} style={{ width: `${Math.min(100, u.pct * 100)}%` }} /></div>
     </div>
   );
 };
 const SRC_LABELS = { tickets: 'التذاكر', transactions: 'الفواتير', inventory: 'المخزون', customers: 'العملاء', transfers: 'التحويلات', returns: 'المرتجعات', employees: 'الموظفين', notifications: 'الإشعارات', activity_logs: 'سجل النشاط', settings: 'الإعدادات', warehouses: 'الفروع', contactLogs: 'سجل التواصل', knowledgeBase: 'قاعدة المعرفة', usageDaily: 'عدّاد الاستهلاك', expenses: 'المصروفات', attendance: 'الحضور' };
+/** @param {Record<string, any>} props */
 function UsageTab({ appUser }) {
   const [total, setTotal] = useState(null);
   const [mine, setMine] = useState(() => deviceUsage());
@@ -216,7 +221,7 @@ function UsageTab({ appUser }) {
               <div className="text-xs space-y-1">
                 <p className="font-bold">أكتر حاجات بتستهلك قراءات النهارده (كل الأجهزة):</p>
                 {Object.entries(total.src).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => (
-                  <div key={k} className="flex items-center gap-2"><span className="w-28 truncate">{SRC_LABELS[k] || k}</span><div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden"><div className="h-full bg-indigo-500" style={{ width: `${Math.min(100, (v / Math.max(1, total.reads || 1)) * 100)}%` }} /></div><b className="w-16 text-left">{Number(v).toLocaleString()}</b></div>
+                  <div key={k} className="flex items-center gap-2"><span className="w-28 truncate">{SRC_LABELS[k] || k}</span><div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden"><div className="h-full bg-indigo-500" style={{ width: `${Math.min(100, (v / Math.max(1, total.reads || 1)) * 100)}%` }} /></div><b className="w-16 text-left">{Number(v).toLocaleString('en-US')}</b></div>
                 ))}
               </div>
             )}
@@ -228,8 +233,8 @@ function UsageTab({ appUser }) {
       </div>
       <div className={`${card} space-y-2 text-xs`}>
         <p className="font-black text-sm">الجهاز ده النهارده</p>
-        <p>قراءات: <b>{mine.reads.toLocaleString()}</b> · من الكاش (ببلاش): <b>{(mine.cacheHits || 0).toLocaleString()}</b> · كتابات: <b>{mine.writes.toLocaleString()}</b></p>
-        {top.length > 0 && <p>أكتر جداول بتتقري: {top.map(([k, v]) => `${k} (${v.toLocaleString()})`).join(' · ')}</p>}
+        <p>قراءات: <b>{mine.reads.toLocaleString('en-US')}</b> · من الكاش (ببلاش): <b>{(mine.cacheHits || 0).toLocaleString('en-US')}</b> · كتابات: <b>{mine.writes.toLocaleString('en-US')}</b></p>
+        {top.length > 0 && <p>أكتر جداول بتتقري: {top.map(([k, v]) => `${k} (${v.toLocaleString('en-US')})`).join(' · ')}</p>}
         <button type="button" onClick={() => { resetTicketPools(); showSuccess('اتمسح كاش التذاكر على الجهاز ده'); }} className={`${btn} bg-slate-100 dark:bg-slate-700 w-fit`}>امسح كاش التذاكر (لو حاسس إن فيه بيانات قديمة)</button>
       </div>
       <div className={`${card} text-xs space-y-1 text-slate-600 dark:text-slate-300`}>
@@ -276,6 +281,7 @@ function SecureLoginTab() {
   );
 }
 
+/** @type {any[][]} */
 const TABS = [
   ['backup', 'النسخ الاحتياطي', <HardDriveDownload size={14} key="i" />],
   ['audit', 'سجل التعديلات والتراجع', <History size={14} key="i" />],
@@ -285,6 +291,7 @@ const TABS = [
 ];
 
 // 🛡️ الأمان والنسخ الاحتياطي
+/** @param {Record<string, any>} props */
 export function SecurityCenter({ appUser, systemSettings }) {
   const [tab, setTab] = useState('backup');
   return (

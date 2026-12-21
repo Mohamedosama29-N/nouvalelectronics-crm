@@ -14,7 +14,7 @@ const buildPageHtml = ({ title, headers, rows, summary, pageNo, pageCount, first
     ${first ? `
       <div style="text-align:center;margin-bottom:18px">
         <div style="font-size:30px;font-weight:800">${esc(title)}</div>
-        <div style="font-size:14px;color:#64748b;margin-top:6px">تاريخ التقرير: ${esc(new Date().toLocaleDateString('ar-EG'))}</div>
+        <div style="font-size:14px;color:#64748b;margin-top:6px">تاريخ التقرير: ${esc(new Date().toLocaleDateString('ar-EG-u-nu-latn'))}</div>
       </div>
       ${summary?.length ? `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:18px">${summary.map(s => `
         <div style="flex:1;min-width:150px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:10px 14px;text-align:center">
@@ -53,7 +53,7 @@ export const exportToPDF = async (data, title, headers, options = {}) => {
         title, headers: hdrs, rows: chunks[i], summary: options.summary,
         pageNo: i + 1, pageCount: chunks.length, first: i === 0, notice
       });
-      const el = host.firstElementChild;
+      const el = /** @type {HTMLElement} */ (host.firstElementChild);
       const canvas = await html2canvas(el, { scale: 1.6, backgroundColor: '#ffffff' });
       if (i > 0) pdf.addPage();
       const imgH = (canvas.height * pageW) / canvas.width;

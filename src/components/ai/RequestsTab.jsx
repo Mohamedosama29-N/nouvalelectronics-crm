@@ -13,6 +13,7 @@ const card = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dar
 const inp = 'border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500';
 const btn = 'flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors disabled:opacity-50';
 
+/** @param {Record<string, any>} props */
 function BookingSettings({ systemSettings }) {
   const [cfg, setCfg] = useState(null);
   const [open, setOpen] = useState(false);
@@ -21,7 +22,7 @@ function BookingSettings({ systemSettings }) {
   const save = async () => { try { setCfg(await saveBookingConfig(cfg)); showSuccess(cfg.enabled ? 'صفحة الحجز اتفعّلت' : 'اتحفظ'); } catch (e) { console.error(e); showError('معرفتش أحفظ — الأدمن بس يقدر يغيّر الإعدادات دي'); } };
   const copy = async () => { try { await navigator.clipboard.writeText(url); showSuccess('اتنسخ الرابط'); } catch { showError(url); } };
   const printQr = () => {
-    const img = document.querySelector('[data-booking-qr] img');
+    const img = /** @type {HTMLImageElement | null} */ (document.querySelector('[data-booking-qr] img'));
     const w = window.open('', '_blank');
     if (!w || !img) return;
     w.document.write(`<html dir="rtl"><body style="font-family:Tahoma;text-align:center;padding:40px"><h1>اطلب صيانة أونلاين</h1><h2>${cfg?.storeName || ''}</h2><img src="${img.src}" width="320" /><p style="font-size:18px">امسح الكود بالموبايل واكتب طلبك</p>${cfg?.phone ? `<p>أو كلّمنا: ${cfg.phone}</p>` : ''}<script>setTimeout(()=>print(),300)</script></body></html>`);
@@ -29,7 +30,7 @@ function BookingSettings({ systemSettings }) {
   };
   return (
     <div className={card}>
-      <button type="button" onClick={() => setOpen((o) => !o)} className="text-sm font-black w-full text-right">⚙️ صفحة الحجز للعملاء (اللينك والـ QR) {open ? '▲' : '▼'}</button>
+      <button type="button" onClick={() => setOpen((o) => !o)} className="text-sm font-black w-full text-right">صفحة الحجز للعملاء (اللينك والـ QR) {open ? '▲' : '▼'}</button>
       {open && (!cfg ? <Loader2 className="animate-spin text-teal-600 mt-2" /> : (
         <div className="mt-3 grid md:grid-cols-[1fr_auto] gap-4">
           <div className="space-y-2 text-xs">
@@ -58,6 +59,7 @@ function BookingSettings({ systemSettings }) {
 }
 
 // 📥 (9) الطلبات الواردة من صفحة الحجز
+/** @param {Record<string, any>} props */
 export function RequestsTab({ appUser, systemSettings }) {
   const [list, setList] = useState(null);
   const [filter, setFilter] = useState('new');
@@ -101,7 +103,7 @@ export function RequestsTab({ appUser, systemSettings }) {
                 <b className="text-sm">{r.name}</b><a href={`tel:${r.phone}`} className="font-mono text-teal-700" dir="ltr">{r.phone}</a>
                 <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 font-bold">{REQUEST_KINDS[r.kind] || r.kind}</span>
                 <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700">{REQUEST_STATUS[r.status] || r.status}</span>
-                <span className="text-slate-400">{at ? at.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''} · {r.id.slice(0, 6).toUpperCase()}{r.source && r.source !== 'web' ? ` · من ${r.source}` : ''}</span>
+                <span className="text-slate-400">{at ? at.toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''} · {r.id.slice(0, 6).toUpperCase()}{r.source && r.source !== 'web' ? ` · من ${r.source}` : ''}</span>
               </div>
               <p><b>{[r.device, r.brand].filter(Boolean).join(' ')}</b>: {r.issue}</p>
               <p className="text-slate-500">{[r.governorate, r.city, r.address].filter(Boolean).join(' · ')}{r.preferredDate ? ` · الميعاد المفضل ${r.preferredDate}` : ''}</p>

@@ -37,7 +37,7 @@ export function suggestReply(ticket, message, { trackUrl = '', company = '', exp
   const cost = ticketDue(ticket) || Number(ticket.estimatedCost) || 0;
   const remaining = ticketDue(ticket) ? ticketRemaining(ticket) : Math.max(0, cost - (Number(ticket.totalPaid) || 0));
   if ((intents.includes('price') || status === 'waiting_customer_approval_cost' || ready) && cost) {
-    lines.push(ready && remaining ? `المبلغ المتبقي: ${Math.round(remaining).toLocaleString()} ج.` : `تكلفة الإصلاح: ${Math.round(cost).toLocaleString()} ج.`);
+    lines.push(ready && remaining ? `المبلغ المتبقي: ${Math.round(remaining).toLocaleString('en-US')} ج.` : `تكلفة الإصلاح: ${Math.round(cost).toLocaleString('en-US')} ج.`);
   } else if (intents.includes('price')) lines.push('التكلفة بتتحدد بعد الفحص، وهنبلغ حضرتك بيها قبل أي إصلاح.');
   if (intents.includes('pickup') || ready) lines.push('تقدر تشرّف في مواعيد العمل، ومعاك إيصال الاستلام.');
   if (trackUrl) lines.push(`تقدر تتابع الحالة أول بأول من هنا: ${trackUrl}`);

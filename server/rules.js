@@ -1,6 +1,8 @@
+// @ts-check
 // 🛡️ قواعد الصلاحيات على السيرفر. الشاشات بتخفي الأزرار، لكن هنا بنمنع فعلاً:
 // محدش يقدر يعدّل صلاحياته، أو يمسح من غير صلاحية، حتى لو عدّل في المتصفح.
 import { DbError, readDoc, topColl } from './dbCore.js';
+import { canApprovePartsRequest } from '../src/utils/partsRules.js';
 
 // صفحات عامة من غير دخول (تقييم العميل، الحجز أونلاين)
 // 🛠️ ticketTracking/<token>: صفحة «تابع تذكرتك» للعميل — كانت مرفوضة على Turso (اللينك اللي بيتبعت للعميل مكانش بيفتح خالص).
@@ -47,16 +49,8 @@ const BULK_PERMS = { inventory: 'bulkDeleteInventory', customers: 'bulkDeleteCus
 
 // 📦 طلبات قطع الغيار (purpose = ticket | invoice): مين يوافق/يرفض/يلغي — نفس canApprovePartsRequest في src/utils/partsRequest.js
 const isPartsReq = (d) => d && (d.purpose === 'ticket' || d.purpose === 'invoice');
-export function canApprovePartsReq(emp, req) {
-  if (!emp || !req) return false;
-  if (emp.role === 'admin') return true;
-  const p = emp.permissions || {};
-  if (p.requestPartsOnly === true) return false;
-  const from = req.fromWarehouseId || 'main';
-  if (from === 'main' && emp.role === 'main_warehouse_manager') return true;
-  if ((emp.assignedWarehouseId || 'main') !== from) return false;
-  return ['main_warehouse_manager', 'warehouse_manager'].includes(emp.role) || p.approveTransfer === true;
-}
+// نفس القاعدة اللي الشاشة بتستخدمها (ملف مشترك)
+export const canApprovePartsReq = canApprovePartsRequest;
 const PARTS_REQ_LOCKED = ['items', 'fromWarehouseId', 'requestedQty', 'purpose', 'ticketId', 'heldInvoiceId', 'toWarehouseId', 'requestedById', 'serialNumber'];
 
 /** emp = مستند الموظف الحالي من الداتا بيز (مش من المتصفح) */

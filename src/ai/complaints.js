@@ -40,7 +40,7 @@ export const dueFrom = (from, severity) => new Date((from instanceof Date ? from
 export function complaintState(c, now = new Date()) {
   const due = toDate(c.dueAt) || dueFrom(toDate(c.createdAt) || now, c.severity);
   const open = OPEN.includes(c.status);
-  const hoursLeft = (due - now) / H;
+  const hoursLeft = (due - +(now)) / H;
   const overdue = open && hoursLeft < 0;
   return { due, open, hoursLeft, overdue, shouldEscalate: overdue && (Number(c.level) || 1) < 3 };
 }

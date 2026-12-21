@@ -4,6 +4,7 @@ import { auth } from '../../firebase/config';
 import { readTracking, PUBLIC_STEPS } from '../../utils/ticketTracking';
 
 // 📱 صفحة عامة: "تابع تذكرتك" (?track=<token>) — من غير تسجيل دخول
+/** @param {Record<string, any>} props */
 export default function PublicTrackPage({ token }) {
   const [state, setState] = useState({ loading: true, data: null, error: '' });
 
@@ -63,15 +64,15 @@ export default function PublicTrackPage({ token }) {
               </ol>
               {(d.amount || d.remaining) && (
                 <div className="rounded-2xl bg-amber-50 dark:bg-amber-900/20 p-4 text-sm">
-                  {d.amount && <p>تكلفة الإصلاح: <b>{Number(d.amount).toLocaleString()} ج</b></p>}
-                  {d.remaining && d.remaining !== d.amount && <p>المتبقي: <b>{Number(d.remaining).toLocaleString()} ج</b></p>}
+                  {d.amount && <p>تكلفة الإصلاح: <b>{Number(d.amount).toLocaleString('en-US')} ج</b></p>}
+                  {d.remaining && d.remaining !== d.amount && <p>المتبقي: <b>{Number(d.remaining).toLocaleString('en-US')} ج</b></p>}
                 </div>
               )}
               {d.warranty && <p className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300"><ShieldCheck size={14} /> الجهاز داخل الضمان</p>}
               {d.history?.length > 0 && (
                 <details className="text-xs text-slate-500">
                   <summary className="cursor-pointer font-bold">سجل الحالات</summary>
-                  <ul className="mt-2 space-y-1">{[...d.history].reverse().map((h, i) => <li key={i}>• {h.label}{h.at ? ` — ${new Date(h.at).toLocaleString('ar-EG')}` : ''}</li>)}</ul>
+                  <ul className="mt-2 space-y-1">{[...d.history].reverse().map((h, i) => <li key={i}>• {h.label}{h.at ? ` — ${new Date(h.at).toLocaleString('ar-EG-u-nu-latn')}` : ''}</li>)}</ul>
                 </details>
               )}
               {(d.companyPhone || d.centerName) && (
@@ -83,7 +84,7 @@ export default function PublicTrackPage({ token }) {
             </div>
           </div>
         )}
-        <p className="text-center text-[10px] text-slate-400 mt-4">الصفحة دي بتعرض حالة جهازك بس، ومفيهاش أي بيانات شخصية.</p>
+        <p className="text-center text-[11px] text-slate-400 mt-4">الصفحة دي بتعرض حالة جهازك بس، ومفيهاش أي بيانات شخصية.</p>
       </div>
     </div>
   );

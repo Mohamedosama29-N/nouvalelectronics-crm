@@ -29,6 +29,7 @@ import { QualityCenter } from '../ai/QualityCenter';
 import { useIntent } from '../../hooks/useIntent';
 import { MonthlyComparison } from './MonthlyComparison';
 
+/** @param {Record<string, any>} props */
 export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
   const [reportsTab, setReportsTab] = useState('live');
   // 🔀 فتح تبويب معيّن من البحث السريع / المساعد
@@ -105,18 +106,18 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
       if (!seeAllWh && sourceDef.scopeFilter) docs = docs.filter(d => sourceDef.scopeFilter(d, ownWh));
       const rows = docs.map(d => mapRowForExport(exportSource, d));
       if (rows.length === 0) {
-        showError("لا توجد بيانات في هذا القسم للتصدير");
+        showError("مفيش بيانات في هذا القسم للتصدير");
       } else if (exportToExcel(rows, `${sourceDef.label}_${new Date().toISOString().split('T')[0]}`, sourceDef.label)) {
-        showSuccess(`تم تصدير "${sourceDef.label}" بنجاح (${rows.length} سجل)`);
+        showSuccess(`تم تصدير "${sourceDef.label}" (${rows.length} سجل)`);
       } else {
-        showError("حدث خطأ أثناء التصدير");
+        showError("حصلت مشكلة في التصدير");
       }
     } catch (e) {
       console.error("Export center error:", e);
       if (e.code === 'permission-denied') {
         showError("خطأ في الصلاحيات: تأكد من إعدادات قواعد الأمان في Firebase");
       } else {
-        showError("حدث خطأ أثناء تصدير البيانات");
+        showError("حصلت مشكلة في تصدير البيانات");
       }
     }
     setExportingCenter(false);
@@ -255,7 +256,7 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
         if (e.code === 'permission-denied') {
           showError("خطأ في الصلاحيات: تأكد من إعدادات قواعد الأمان في Firebase");
         } else {
-          showError("حدث خطأ أثناء تحميل التقارير");
+          showError("حصلت مشكلة في تحميل التقارير");
         }
     }
     setLoading(false);
@@ -273,7 +274,7 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
   const handleExport = async () => {
     if (!requirePerm(appUser, exportFormat === 'pdf' ? 'exportPDF' : 'exportReports')) return;
     if (!transactions || transactions.length === 0) {
-      showError("لا توجد بيانات للتصدير");
+      showError("مفيش بيانات للتصدير");
       return;
     }
     
@@ -295,26 +296,26 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
 
       if (exportFormat === 'csv') {
         exportToCSV(exportData, `Sales_Report_${new Date().toISOString().split('T')[0]}`);
-        showSuccess("تم تصدير الملف بنجاح");
+        showSuccess("تم تصدير الملف");
       } else if (exportFormat === 'xlsx') {
         exportToExcel(exportData, `Sales_Report_${new Date().toISOString().split('T')[0]}`, 'المبيعات');
-        showSuccess("تم تصدير ملف Excel بنجاح");
+        showSuccess("تم تصدير ملف Excel");
       } else if (exportFormat === 'pdf') {
         await exportToPDF(
           exportData,
           'تقرير المبيعات',
           ['رقم الفاتورة', 'التاريخ', 'نوع العملية', 'الصنف', 'العميل', 'الصافي', 'البائع'],
           { summary: [
-            { label: 'إجمالي المبيعات', value: `${summary.total.toLocaleString('ar-EG')} ج` },
+            { label: 'إجمالي المبيعات', value: `${summary.total.toLocaleString('ar-EG-u-nu-latn')} ج` },
             { label: 'عدد المعاملات', value: String(summary.count) },
-            { label: 'متوسط المعاملة', value: `${Math.round(summary.avg).toLocaleString('ar-EG')} ج` }
+            { label: 'متوسط المعاملة', value: `${Math.round(summary.avg).toLocaleString('ar-EG-u-nu-latn')} ج` }
           ] }
         );
-        showSuccess("تم تصدير PDF بنجاح");
+        showSuccess("تم تصدير PDF");
       }
     } catch (err) {
       console.error("Export error:", err);
-      showError("حدث خطأ أثناء التصدير");
+      showError("حصلت مشكلة في التصدير");
     }
   };
 
@@ -359,7 +360,7 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
 
   const tabsBar = (
     <div className="flex gap-2 mb-5 print:hidden" dir="rtl">
-      {[['live', 'التقارير الحية لكل الأقسام'], ['quality', '🏅 الجودة والمراكز'], ['repair', '⏱️ متوسط وقت الصيانة'], ['log', 'سجل المبيعات والتصدير والمقارنة']]
+      {[['live', 'التقارير الحية لكل الأقسام'], ['quality', 'الجودة والمراكز'], ['repair', 'متوسط وقت الصيانة'], ['log', 'سجل المبيعات والتصدير والمقارنة']]
         .filter(([id]) => (id !== 'repair' && id !== 'quality') || appUser?.role === 'admin' || appUser?.permissions?.manageTickets)
         .map(([id, label]) => (
         <button
@@ -505,24 +506,24 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
        {transactions.length > 0 && (
          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 p-4 bg-gradient-to-l bg-teal-50 dark:bg-teal-900/30 border-b">
            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl text-center">
-             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">إجمالي المبيعات</p>
-             <p className="text-lg font-black text-teal-600 dark:text-teal-400">{summary.total.toLocaleString()} ج</p>
+             <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">إجمالي المبيعات</p>
+             <p className="text-lg font-black text-teal-600 dark:text-teal-400">{summary.total.toLocaleString('en-US')} ج</p>
            </div>
            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl text-center">
-             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">عدد المعاملات</p>
+             <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">عدد المعاملات</p>
              <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">{summary.count}</p>
            </div>
            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl text-center">
-             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">متوسط المعاملة</p>
-             <p className="text-lg font-black text-purple-600 dark:text-purple-400">{Math.round(summary.avg).toLocaleString()} ج</p>
+             <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">متوسط المعاملة</p>
+             <p className="text-lg font-black text-purple-600 dark:text-purple-400">{Math.round(summary.avg).toLocaleString('en-US')} ج</p>
            </div>
            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl text-center">
-             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">أعلى معاملة (في المعروض)</p>
-             <p className="text-lg font-black text-amber-600 dark:text-amber-400">{summary.max.toLocaleString()} ج</p>
+             <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">أعلى معاملة (في المعروض)</p>
+             <p className="text-lg font-black text-amber-600 dark:text-amber-400">{summary.max.toLocaleString('en-US')} ج</p>
            </div>
            <div className="bg-white dark:bg-slate-900 p-3 rounded-xl text-center">
-             <p className="text-[9px] text-slate-500 dark:text-slate-400 mb-1">أقل معاملة (في المعروض)</p>
-             <p className="text-lg font-black text-slate-600 dark:text-slate-400">{summary.min.toLocaleString()} ج</p>
+             <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">أقل معاملة (في المعروض)</p>
+             <p className="text-lg font-black text-slate-600 dark:text-slate-400">{summary.min.toLocaleString('en-US')} ج</p>
            </div>
          </div>
        )}
@@ -554,12 +555,12 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
             </thead>
             <tbody className="divide-y divide-slate-50 dark:divide-slate-700 font-medium">
               {transactions.length === 0 && !loading ? 
-                <tr><td colSpan="8" className="p-8 text-center text-slate-400">لا توجد حركات</td></tr> :
+                <tr><td colSpan={8} className="p-8 text-center text-slate-400">مفيش حركات</td></tr> :
                 transactions.map(t => (
                   <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
                     <td className="p-4 font-mono font-bold text-teal-600 dark:text-teal-400">{t.invoiceNumber || t.id.slice(0,6)}</td>
                     <td className="p-4">
-                      <span className={`px-2 py-1 rounded-full text-[9px] font-bold ${
+                      <span className={`px-2 py-1 rounded-full text-[11px] font-bold ${
                         t.type === 'sell' 
                           ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300' 
                           : t.type === 'return' 
@@ -571,16 +572,16 @@ export function ReportsManager({ appUser, systemSettings, warehouseMap = {} }) {
                     </td>
                     <td className="p-4 max-w-xs leading-relaxed">
                       <p className="font-bold text-slate-800 dark:text-white">{t.itemName}</p>
-                      {t.serialNumber && <p className="text-[9px] font-mono text-slate-400 dark:text-slate-500 mt-1">{t.serialNumber}</p>}
+                      {t.serialNumber && <p className="text-[11px] font-mono text-slate-400 dark:text-slate-500 mt-1">{t.serialNumber}</p>}
                     </td>
                     <td className="p-4 text-center">
                        <p className="font-bold text-slate-700 dark:text-slate-300">{t.customerName}</p>
-                       {t.technicianName && <p className="text-[9px] text-teal-500 dark:text-teal-400 mt-1">م: {t.technicianName}</p>}
+                       {t.technicianName && <p className="text-[11px] text-teal-500 dark:text-teal-400 mt-1">م: {t.technicianName}</p>}
                     </td>
-                    <td className="p-4 text-center font-black text-emerald-600 dark:text-emerald-400">{txAmount(t).toLocaleString()} ج</td>
-                    <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{formatDate(t.timestamp)}</td>
-                    <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{warehouseMap[t.warehouseId || 'main'] || t.warehouseId || '-'}</td>
-                    <td className="p-4 text-slate-500 dark:text-slate-400 text-[10px]">{t.operator}</td>
+                    <td className="p-4 text-center font-black text-emerald-600 dark:text-emerald-400">{txAmount(t).toLocaleString('en-US')} ج</td>
+                    <td className="p-4 text-slate-500 dark:text-slate-400 text-[11px]">{formatDate(t.timestamp)}</td>
+                    <td className="p-4 text-slate-500 dark:text-slate-400 text-[11px]">{warehouseMap[t.warehouseId || 'main'] || t.warehouseId || '-'}</td>
+                    <td className="p-4 text-slate-500 dark:text-slate-400 text-[11px]">{t.operator}</td>
                   </tr>
                 ))
               }

@@ -11,6 +11,7 @@ const CRITERIA = [
 
 // صفحة عامة (من غير تسجيل دخول موظف) بيفتحها العميل من الرابط اللي بيتبعتله بعد
 // تسليم/إغلاق التذكرة. بتحفظ تقييمه في `customerRating` على التذكرة.
+/** @param {Record<string, any>} props */
 export default function PublicRatingPage({ ticketId, token }) {
   const [state, setState] = useState('loading'); // loading | ready | done | invalid | already | error
   const [ticket, setTicket] = useState(null);
@@ -90,7 +91,7 @@ export default function PublicRatingPage({ ticketId, token }) {
             ))}
           </div>
         </div>
-        <textarea rows="3" maxLength={500} className="w-full border border-slate-200 rounded-xl p-3 text-sm resize-none outline-none focus:border-teal-500" placeholder="ملاحظات إضافية (اختياري)" value={comment} onChange={e => setComment(e.target.value)} />
+        <textarea rows={3} maxLength={500} className="w-full border border-slate-200 rounded-xl p-3 text-sm resize-none outline-none focus:border-teal-500" placeholder="ملاحظات إضافية (اختياري)" value={comment} onChange={e => setComment(e.target.value)} />
         <button type="button" disabled={saving || Object.values(ratings).some(v => !v)} onClick={submit} className="w-full bg-teal-600 text-white py-3 rounded-xl font-bold disabled:opacity-40">
           {saving ? 'جاري الإرسال...' : 'إرسال التقييم'}
         </button>

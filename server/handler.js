@@ -11,6 +11,7 @@ import { verifySession } from './session.js';
 import { authorizePublic, forgetEmployee, isPublicGet, loadEmployee, makeAuthorizer } from './rules.js';
 import { handleEvents } from './push.js';
 import { search } from './reports.js';
+import { validateWrites } from './validate.js';
 
 let conn = null;
 export async function connection(env) {
@@ -37,6 +38,31 @@ export function readScope(emp) {
   if (p.viewAllWarehouses || p.viewAllInvoices || p.viewFinance || p.manageFinance) return null;
   return emp.assignedWarehouseId || 'main';
 }
+// 🛡️ التذاكر: تذاكر فرعك + أي تذكرة متسجلة عليك (كفني أو كمركز صيانة أو انت اللي عملتها) — نفس اللي
+// شاشة التذاكر بتعرضه، بس دلوقتي متطبّق على السيرفر (قبل كده أي موظف يقدر يسحب تذاكر وتليفونات كل الفروع).
+export function ticketScope(emp) {
+  if (!emp || emp.role === 'admin' || ['call_center', 'accountant'].includes(emp.role)) return null;
+  const p = emp.permissions || {};
+  if (p.viewAllTickets || p.viewAllWarehouses) return null;
+  const any = [['assignedCenter', emp.assignedWarehouseId || 'main', true], ['createdBy', emp.id]];
+  if (emp.name) any.push(['assignedTechnician', emp.name]);
+  if (emp.maintenanceCenter) any.push(['assignedMaintenanceCenter', emp.maintenanceCenter]);
+  if (emp.role === 'maintenance_center' && emp.name) any.push(['assignedMaintenanceCenter', emp.name]);
+  // مسؤول المخزن لازم يشوف التذكرة اللي مستنية قطع منه عشان يصرفها (اتكشف في اختبار المتصفح:
+  // مسؤول مخزن بدر كان بيشوف طلب تذكرة من فرع تاني على إنه «التذكرة اتمسحت» ومايقدرش يوافق)
+  if (['main_warehouse_manager', 'warehouse_manager'].includes(emp.role) || p.approveTransfer) any.push(['partsHold.status', 'waiting']);
+  return any;
+}
+const getPath = (d, f) => f.split('.').reduce((o, k) => (o == null ? undefined : o[k]), d);
+const ticketVisible = (d, any) => any.some(([f, v, dflt]) => String(getPath(d, f) ?? (dflt ? 'main' : '')) === String(v));
+// 🛡️ العملاء: البحث عن عميل بالتليفون/فتح ملفه مسموح للكل (العميل بيروح أي فرع)، لكن سحب قايمة كل العملاء
+// محتاج صلاحية «عرض العملاء» — قبل كده أي موظف يقدر ينزّل كل الأسامي والتليفونات بطلب واحد.
+const canListCustomers = (emp) => !emp || emp.role === 'admin' || emp.role === 'call_center' || !!(emp.permissions?.viewCustomers || emp.permissions?.manageCustomers || emp.permissions?.viewAllWarehouses);
+const NARROW_OPS = new Set(['==', 'in', 'array-contains', 'array-contains-any']);
+// 🛡️ بيانات الموظفين الحساسة (المرتب، الحدود…) بتظهر لإدارة المستخدمين/المالية وصاحب الحساب بس
+const EMP_PRIVATE = ['salary', 'salaryHistory', 'limits', 'nationalId', 'address', 'bankAccount', 'privateNotes', 'lastLoginIp', 'loginHistory'];
+const seesEmpPrivate = (emp) => !emp || emp.role === 'admin' || !!(emp.permissions?.manageUsers || emp.permissions?.manageFinance || emp.permissions?.viewFinance);
+
 export function scopeQuery(q, emp) {
   const out = { ...(q || {}) };
   delete out.__scope;
@@ -44,19 +70,42 @@ export function scopeQuery(q, emp) {
   const coll = out.group || topColl(out.parent);
   const isTop = out.group || String(out.parent || '').split('/').filter(Boolean).length === 1;
   if (wh && SCOPED_READS[coll] && isTop) out.__scope = { f: SCOPED_READS[coll], v: wh };
+  if (coll === 'tickets' && isTop) { const any = ticketScope(emp); if (any) out.__scope = { any }; }
+  if (coll === 'customers' && isTop && !canListCustomers(emp)) {
+    // مسموح: بحث بفلتر (تليفون/اسم/كلمات بحث)، أو «آخر 10 عملاء» من غير تقليب صفحات. ممنوع: سحب القايمة كلها.
+    const narrow = (out.filters || []).some((f) => NARROW_OPS.has(f?.op) || (f?.f === 'phone' && String(f?.v || '').replace(/\D/g, '').length >= 4));
+    const smallPeek = !out.start && !out.end && Number(out.limit) > 0 && Number(out.limit) <= 10;
+    if (!narrow && !smallPeek) throw new DbError('permission-denied', 'مش عندك صلاحية «عرض العملاء» — دوّر على العميل بالتليفون');
+    out.limit = Math.min(Number(out.limit) || 50, 50);
+  }
   return out;
 }
-function scopeGet(json, emp) {
+/** فلترة نتيجة نصية ({"docs":[...]}) حسب صلاحيات الموظف: عزل الفروع + إخفاء بيانات الموظفين الحساسة */
+export function filterResult(json, emp) {
   const wh = readScope(emp);
-  if (!wh) return json;
+  const tScope = ticketScope(emp);
+  const hidePriv = !seesEmpPrivate(emp);
+  if (!wh && !tScope && !hidePriv) return json;
+  if (!json.includes('"p":"')) return json;
+  const needs = (wh && (json.includes('"p":"transactions/') || json.includes('"p":"expenses/')))
+    || (tScope && json.includes('"p":"tickets/'))
+    || (hidePriv && json.includes('"p":"employees/'));
+  if (!needs) return json;
   const r = JSON.parse(json);
-  r.docs = (r.docs || []).filter((d) => {
+  const fix = (arr) => (arr || []).filter((d) => {
     const segs = String(d.p).split('/');
-    const f = segs.length === 2 ? SCOPED_READS[segs[0]] : null;
-    return !f || (d.d?.[f] || 'main') === wh;
+    if (segs.length !== 2 || !d.d) return true;
+    const f = SCOPED_READS[segs[0]];
+    if (wh && f && (d.d[f] || 'main') !== wh) return false;
+    if (tScope && segs[0] === 'tickets' && !ticketVisible(d.d, tScope)) return false;
+    if (hidePriv && segs[0] === 'employees' && segs[1] !== emp.id) EMP_PRIVATE.forEach((k) => { delete d.d[k]; });
+    return true;
   });
+  if (Array.isArray(r.docs)) r.docs = fix(r.docs);
+  if (r.results) for (const k of Object.keys(r.results)) if (r.results[k]?.docs) r.results[k].docs = fix(r.results[k].docs);
   return JSON.stringify(r);
 }
+const scopeGet = filterResult;
 
 async function throttlePublic(c, ip) {
   const hour = Math.floor(Date.now() / 3600000); const day = Math.floor(Date.now() / 86400000);
@@ -102,20 +151,23 @@ export async function handleDbRequest(body, authHeader, env = process.env, ctx =
     }
     switch (b.op) {
       case 'get': return ok(scopeGet(await getDocs(c, (b.paths || []).map(String)), emp));
-      case 'query': return ok(await runQuery(c, scopeQuery(b.q, emp)));
+      case 'query': return ok(filterResult(await runQuery(c, scopeQuery(b.q, emp)), emp));
       case 'aggregate': return ok(JSON.stringify({ data: await runAggregate(c, scopeQuery(b.q, emp), b.spec || {}) }));
       case 'commit': {
+        await validateWrites(c, b.writes || [], emp, env);
         const r = await commit(c, { writes: b.writes || [], reads: b.reads || [], id: b.id || null }, { authorize: makeAuthorizer(emp), actor: emp });
         if (r.events?.length) {
-          const p = handleEvents(c, r.events, env).catch((e) => console.error('[events]', e));
+          const p = handleEvents(c, r.events).catch((e) => console.error('[events]', e));
           if (ctx.waitUntil) ctx.waitUntil(p); else await Promise.race([p, new Promise((res) => setTimeout(res, 2500))]);
         }
         (b.writes || []).forEach((w) => { if (w.path?.startsWith('employees/')) forgetEmployee(w.path.split('/')[1]); });
         return ok(JSON.stringify({ ok: true, seq: r.seq, duplicate: r.duplicate || undefined }));
       }
       case 'search': { // 🔎 بحث مباشر بالاسم/السيريال/التليفون (من غير فهارس)
-        const rows = await search(c, b.s || {});
-        return ok(`{"docs":[${rows.map((r) => `{"p":${JSON.stringify(r.path)},"v":${r.ver},"d":${r.data}}`).join(',')}]}`);
+        const sc = b.s || {};
+        if (sc.coll === 'customers' && !canListCustomers(emp) && String(sc.text || '').replace(/\D/g, '').length < 7) throw new DbError('permission-denied', 'مش عندك صلاحية «عرض العملاء» — دوّر بالتليفون كامل');
+        const rows = await search(c, sc);
+        return ok(filterResult(`{"docs":[${rows.map((r) => `{"p":${JSON.stringify(r.path)},"v":${r.ver},"d":${r.data}}`).join(',')}]}`, emp));
       }
       case 'changes': return ok(JSON.stringify(await changes(c, Number.isFinite(Number(b.since)) ? Number(b.since) : -1)));
       case 'sync': {
@@ -129,7 +181,7 @@ export async function handleDbRequest(body, authHeader, env = process.env, ctx =
         // نتايج runQuery نص JSON جاهز، فبنركّبها في الرد من غير ما نفكها ونرجع نعملها
         const outs = (await Promise.all(qs.map((x) => runQuery(c, scopeQuery(x.q, emp)).then((t) => [x.key, t]).catch(() => null)))).filter(Boolean);
         const results = outs.map(([k, t]) => `${JSON.stringify(String(k))}:${t}`).join(',');
-        return ok(`${JSON.stringify(ch).slice(0, -1)},"results":{${results}}}`);
+        return ok(filterResult(`${JSON.stringify(ch).slice(0, -1)},"results":{${results}}}`, emp));
       }
       default: throw new DbError('invalid-argument', `عملية غير معروفة: ${b.op}`);
     }

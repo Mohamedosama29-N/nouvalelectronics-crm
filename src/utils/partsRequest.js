@@ -18,23 +18,9 @@ const nowIso = () => new Date().toISOString();
 const by = (u) => u?.name || u?.email || '';
 
 /** الموظف مالوش مخزن → قطع الغيار بطلب من المخزن الرئيسي بس */
-export const mustRequestParts = (user) => !!user && user.role !== 'admin' && user.permissions?.requestPartsOnly === true;
-
-/**
- * مين يوافق/يرفض طلب قطع غيار (لتذكرة أو فاتورة)؟
- * الأدمن، أو مسؤول المخزن اللي الطلب خارج منه (مثلاً مسؤول مخزن بدر لو هو مخزن الطلبات):
- * موظف مخصص على نفس المخزن، مش «مالوش مخزن»، ودوره مسؤول مخزن أو معاه صلاحية الموافقة على التحويل.
- * (مسؤول المخزن الرئيسي بيوافق على طلبات المخزن الرئيسي)
- */
-export const canApprovePartsRequest = (user, req) => {
-  if (!user || !req) return false;
-  if (user.role === 'admin') return true;
-  if (mustRequestParts(user)) return false;
-  const from = req.fromWarehouseId || 'main';
-  if (from === 'main' && user.role === 'main_warehouse_manager') return true;
-  if ((user.assignedWarehouseId || 'main') !== from) return false;
-  return ['main_warehouse_manager', 'warehouse_manager'].includes(user.role) || user.permissions?.approveTransfer === true;
-};
+// القواعد نفسها في partsRules.js (مشتركة مع السيرفر)
+export { canApprovePartsRequest, mustRequestParts } from './partsRules';
+import { canApprovePartsRequest } from './partsRules';
 
 export const PARTS_HOLD_LABELS = {
   waiting: { text: 'متوقفة على قطع الغيار', icon: '⏳', cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800' },
@@ -93,7 +79,7 @@ export async function createPartsRequest({ user, parts, purpose, ticketId = '', 
     });
     ids.push(ref.id);
     // 🔔 مسؤول المخزن يعرف إن فيه طلب مستنيه (من غير ما يفتح الشاشة)
-    notifyPartsApprovers({ fromWarehouseId: from, items: list, targetLabel: target }, by(user), `📦 طلب قطع غيار جديد — ${target}`).catch(() => {});
+    notifyPartsApprovers({ fromWarehouseId: from, items: list, targetLabel: target }, by(user), `طلب قطع غيار جديد — ${target}`).catch(() => {});
   }
   // التذكرة/الفاتورة بتتعلّم «متوقفة»
   if (purpose === 'ticket' && ticketId) {
@@ -331,7 +317,7 @@ export async function notifyPartsApprovers(req, from, title) {
   const wh = req.fromWarehouseId || 'main';
   const snap = await getDocs(query(collection(db, 'employees'), where('assignedWarehouseId', '==', wh), limit(50)));
   const targets = snap.docs.filter((d) => {
-    const e = { id: d.id, ...d.data() };
+    const e = /** @type {any} */ ({ id: d.id, ...d.data() });
     return !e.isDisabled && e.role !== 'admin' && canApprovePartsRequest(e, req);
   });
   const body = `${(req.items || []).map((i) => `${i.itemName} × ${i.requestedQty}`).join('، ') || req.itemName || ''} — ${req.targetLabel || ''}`;

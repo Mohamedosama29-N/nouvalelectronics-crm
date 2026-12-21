@@ -1,5 +1,6 @@
 import Swal from 'sweetalert2';
 
+/** @param {string} title @param {string} [text] @param {import('sweetalert2').SweetAlertIcon} [icon] @param {string} [confirmText] */
 export const showConfirm = async (title, text, icon = 'warning', confirmText = 'نعم، تأكيد') => {
   const result = await Swal.fire({
     title,
@@ -15,7 +16,7 @@ export const showConfirm = async (title, text, icon = 'warning', confirmText = '
   return result.isConfirmed;
 };
 
-export const showSuccess = (message, title = 'تم بنجاح') => {
+export const showSuccess = (message, title = 'تمام') => {
   Swal.fire({
     title,
     text: message,
@@ -46,7 +47,7 @@ export const friendlyMessage = (message) => {
   } else if (/deadline-exceeded|timeout|timed out/i.test(body)) {
     friendly = 'العملية أخذت وقتاً أطول من المتوقع. حاول مرة أخرى.';
   } else if (/^(Firebase|FirebaseError)/i.test(body) || (!hasArabicBody && /[A-Za-z]{4,}/.test(body) && body.length > 40)) {
-    friendly = 'حدث خطأ غير متوقع. حاول مرة أخرى، ولو استمرت المشكلة بلّغ مدير النظام.';
+    friendly = 'حصلت مشكلة غير متوقعة. حاول مرة أخرى، ولو استمرت المشكلة بلّغ مدير النظام.';
   }
   if (friendly) {
     console.warn('[friendlyMessage] original error:', raw);

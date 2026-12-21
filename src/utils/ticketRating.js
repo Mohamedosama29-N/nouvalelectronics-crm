@@ -57,7 +57,7 @@ export async function syncRatings() {
 
 // مرة واحدة على الجهاز: روابط التقييم اللي اتبعتت قبل التحديث ده (التوكن على التذكرة ومالوش مستند)
 export async function migrateOldRatingLinks(tickets = [], { now = new Date(), company = '' } = {}) {
-  const cand = tickets.filter((t) => t.ratingToken && !t.customerRating && TICKET_TERMINAL_STATUSES.includes(t.status) && (now - (toDate(t.updatedAt) || now)) / 86400000 <= 60).slice(0, 150);
+  const cand = tickets.filter((t) => t.ratingToken && !t.customerRating && TICKET_TERMINAL_STATUSES.includes(t.status) && (+(+(now) - (toDate(t.updatedAt) || now))) / 86400000 <= 60).slice(0, 150);
   let n = 0;
   for (const t of cand) { try { if (await ensureRatingDoc(t, t.ratingToken, { company })) n += 1; } catch { /* نكمّل */ } }
   return n;

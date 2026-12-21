@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, serverTimestamp, Timestamp, where
+  addDoc, collection, deleteDoc, doc, getDoc, getDocs, setDoc, orderBy, query, serverTimestamp, Timestamp, where
 } from 'firebase/firestore';
 import { txAmount } from '../../utils/money';
 import {
@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { AdvancedCharts } from '../common/AdvancedCharts';
 import { db } from '../../firebase/config';
-import { showConfirm, showError, showSuccess } from '../../utils/alerts';
+import { showUndo } from '../../utils/undo';
+import { showError, showSuccess } from '../../utils/alerts';
 import { isDateLocked, LOCKED_MESSAGE } from '../../utils/periodLock';
 import { exportToCSV } from '../../utils/exportUtils';
 import { formatDate } from '../../utils/format';
@@ -53,6 +54,7 @@ function getRangeStart(rangeKey) {
 
 const fmtMoney = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
 
+/** @param {Record<string, any>} props */
 export function FinanceManager({ appUser, systemSettings }) {
   const [range, setRange] = useState('month');
   const [loading, setLoading] = useState(true);
@@ -192,7 +194,7 @@ export function FinanceManager({ appUser, systemSettings }) {
         createdById: appUser.id,
         warehouseId: appUser.assignedWarehouseId || 'main',
       });
-      showSuccess('تم إضافة المصروف بنجاح');
+      showSuccess('تم إضافة المصروف');
       setNewExpense({ category: EXPENSE_CATEGORIES[0], amount: '', description: '' });
       setShowAddExpense(false);
       loadFinanceData();
@@ -209,15 +211,19 @@ export function FinanceManager({ appUser, systemSettings }) {
       showError(LOCKED_MESSAGE(systemSettings.accountingLockDate));
       return;
     }
-    showConfirm('هل تريد حذف هذا المصروف؟', async () => {
+    // ↩️ بيتمسح على طول ومعاه «تراجع» بدل «متأكد؟»
+    (async () => {
       try {
-        await deleteDoc(doc(db, 'expenses', expenseId));
-        showSuccess('تم الحذف');
+        const ref = doc(db, 'expenses', expenseId);
+        const snap = await getDoc(ref);
+        const data = snap.exists() ? snap.data() : null;
+        await deleteDoc(ref);
         loadFinanceData();
+        showUndo('المصروف اتمسح', async () => { if (data) { await setDoc(ref, data); loadFinanceData(); } });
       } catch {
         showError('فشل الحذف');
       }
-    });
+    })();
   };
 
   if (!appUser?.permissions?.viewFinance && appUser?.role !== 'admin') {
@@ -284,7 +290,7 @@ export function FinanceManager({ appUser, systemSettings }) {
               <div className={`flex items-center gap-2 mb-2 ${netProfit >= 0 ? 'text-teal-600' : 'text-rose-600'}`}><Wallet size={18}/> <span className="text-xs font-bold">صافي الربح</span></div>
               <p className="text-2xl font-black text-slate-800 dark:text-white break-words">{fmtMoney(netProfit)} ج</p>
               <p className="text-[11px] text-slate-500 mt-1">الإيرادات − الضريبة ({fmtMoney(taxCollected)}) − تكلفة البضاعة ({fmtMoney(cogs)}) − المصروفات</p>
-              {missingCost > 0 && <p className="text-[10px] text-amber-600 mt-1">⚠️ {missingCost} صنف اتباع من غير سعر تكلفة — الربح الحقيقي أقل</p>}
+              {missingCost > 0 && <p className="text-[11px] text-amber-600 mt-1">{missingCost} صنف اتباع من غير سعر تكلفة — الربح الحقيقي أقل</p>}
             </div>
           </div>
 
@@ -315,7 +321,7 @@ export function FinanceManager({ appUser, systemSettings }) {
             </div>
 
             {expenses.length === 0 ? (
-              <p className="text-center text-slate-400 dark:text-slate-500 py-8 text-sm">لا توجد مصروفات مسجلة في هذه الفترة</p>
+              <p className="text-center text-slate-400 dark:text-slate-500 py-8 text-sm">مفيش مصروفات مسجلة في هذه الفترة</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-right">
@@ -335,7 +341,7 @@ export function FinanceManager({ appUser, systemSettings }) {
                         <td className="p-3 text-slate-500 dark:text-slate-400">{formatDate(ex.date)}</td>
                         <td className="p-3 font-bold text-slate-800 dark:text-white">{ex.category}</td>
                         <td className="p-3 text-slate-600 dark:text-slate-300">{ex.description || '-'}</td>
-                        <td className="p-3 font-bold text-rose-600">{Number(ex.amount).toLocaleString()} ج</td>
+                        <td className="p-3 font-bold text-rose-600">{Number(ex.amount).toLocaleString('en-US')} ج</td>
                         <td className="p-3 text-slate-500 dark:text-slate-400">{ex.createdBy || '-'}</td>
                         {canManage && (
                           <td className="p-3">

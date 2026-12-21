@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Sparkles, Loader2, ShieldCheck } from 'lucide-react';
 import { askText, DEFAULT_AI_MODEL, friendlyAIError, getAISettings } from '../../ai/aiClient';
 
+/** @param {Record<string, any>} props */
 const Toggle = ({ checked, onChange, label, hint, isAdmin }) => (
   <label className={`flex items-start gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-700 ${isAdmin ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800' : 'opacity-60'}`}>
     <input type="checkbox" className="mt-1 w-4 h-4 accent-violet-600" checked={checked} disabled={!isAdmin} onChange={(e) => onChange(e.target.checked)} />
@@ -11,6 +12,7 @@ const Toggle = ({ checked, onChange, label, hint, isAdmin }) => (
 
 
 // 🤖 إعدادات الذكاء الاصطناعي (جوه شاشة الإعدادات)
+/** @param {Record<string, any>} props */
 export function AISettingsCard({ settings, setLocalSettings, isAdmin }) {
   const ai = settings.ai || {};
   const eff = getAISettings(settings);
@@ -25,7 +27,7 @@ export function AISettingsCard({ settings, setLocalSettings, isAdmin }) {
     setResult(null);
     try {
       const txt = await askText({ ...settings, ai: { ...ai, enabled: true } }, { prompt: 'رد بكلمة واحدة: تمام', temperature: 0 });
-      setResult({ ok: true, msg: `الاتصال شغال ✅ (الرد: ${String(txt).trim().slice(0, 30)})` });
+      setResult({ ok: true, msg: `الاتصال شغال (الرد: ${String(txt).trim().slice(0, 30)})` });
     } catch (e) {
       setResult({ ok: false, msg: friendlyAIError(e) });
     } finally { setTesting(false); }

@@ -86,7 +86,7 @@ export async function searchEverywhere(text, user) {
     tasks.push(run('invoices', async () => (await getDocs(query(vCol, where('invoiceNumber', 'in', invoiceNumberVariants(q.value)), limit(5)))).docs
       .map((d) => d.data())
       .filter((t) => seeAll(user) || t.warehouseId === own(user))
-      .map((t) => ({ kind: 'invoice', id: t.invoiceNumber, text: t.invoiceNumber, title: `فاتورة ${t.invoiceNumber}`, subtitle: `${t.customerName || ''} · ${Math.round(Number(t.finalTotal) || 0).toLocaleString()} ج` }))));
+      .map((t) => ({ kind: 'invoice', id: t.invoiceNumber, text: t.invoiceNumber, title: `فاتورة ${t.invoiceNumber}`, subtitle: `${t.customerName || ''} · ${Math.round(Number(t.finalTotal) || 0).toLocaleString('en-US')} ج` }))));
   }
 
   const results = (await Promise.all(tasks)).flat();

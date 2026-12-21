@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 
 // QR بيتولّد محليًا في المتصفح (من غير ما البيانات تتبعت لأي موقع خارجي)
+/** @param {Record<string, any>} props */
 export function QrImage({ text, size = 200, className = '' }) {
   const [src, setSrc] = useState('');
   useEffect(() => {

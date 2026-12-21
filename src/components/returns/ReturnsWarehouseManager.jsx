@@ -17,6 +17,7 @@ import { formatDate } from '../../utils/format';
 import { normalizeSearch } from '../../utils/search';
 import { ymdLocal } from '../../utils/localDate';
 
+/** @param {Record<string, any>} props */
 export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
   const [returns, setReturns] = useState([]);
   const [search, setSearch] = useState('');
@@ -204,7 +205,7 @@ export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
               <div>
                 <label className="block text-xs font-bold mb-1">سبب الإرجاع</label>
                 <textarea
-                  rows="2"
+                  rows={2}
                   className="w-full border p-2 rounded-lg"
                   value={newReturnItem.reason}
                   onChange={e => setNewReturnItem({...newReturnItem, reason: e.target.value})}
@@ -249,7 +250,7 @@ export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
         {loading ? (
           <p className="text-center py-8">جاري التحميل...</p>
         ) : filteredReturns.length === 0 ? (
-          <p className="text-center py-8 text-slate-400">لا توجد منتجات مرتجعة</p>
+          <p className="text-center py-8 text-slate-400">مفيش منتجات مرتجعة</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -272,7 +273,7 @@ export function ReturnsWarehouseManager({ appUser, setGlobalLoading }) {
                     <td className="p-3 font-mono">{item.originalInvoice || '-'}</td>
                     <td className="p-3">{item.customerName || '-'}</td>
                     <td className="p-3">
-                      <span className={`px-2 py-1 rounded-full text-[9px] font-bold ${
+                      <span className={`px-2 py-1 rounded-full text-[11px] font-bold ${
                         item.condition === 'defective' ? 'bg-rose-100 text-rose-700' :
                         item.condition === 'good' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
                       }`}>

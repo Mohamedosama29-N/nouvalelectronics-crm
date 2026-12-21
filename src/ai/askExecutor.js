@@ -58,6 +58,7 @@ async function valueFor(metric, wh, range) {
   }
 }
 
+/** @param {any[]} r */
 const customersNew = async ([f, t]) => Number((await getAggregateFromServer(query(collection(db, 'customers'), where('createdAt', '>=', f), where('createdAt', '<', t)), { n: count() })).data().n) || 0;
 
 // تذاكر اتعدّلت من بداية الفترة (أي تذكرة خلصت جوه الفترة لازم تكون منهم)
@@ -71,7 +72,7 @@ const repairReport = async (wh, range, slaHours, warehouseName) => {
 };
 
 
-export async function executeIntent(intent, now = new Date(), { slaHours, warehouses = [] } = {}) {
+export async function executeIntent(intent, now = new Date(), { slaHours = undefined, warehouses = [] } = {}) {
   const wh = intent.warehouseId || 'all';
   const whName = (id) => warehouses.find((w) => w.id === id)?.name || (id === 'main' ? 'الرئيسي' : id);
   if (intent.metric === 'tickets_open') return { value: await ticketsOpen(wh) };
@@ -83,7 +84,7 @@ export async function executeIntent(intent, now = new Date(), { slaHours, wareho
     const open = (await getDocs(query(collection(db, 'tickets'), ...cons))).docs.map((d) => ({ id: d.id, ...d.data() }));
     const hours = (p) => (slaHours?.[p || 'medium'] ?? 24);
     const created = (t) => (t.createdAt?.toDate ? t.createdAt.toDate() : new Date(t.createdAt));
-    const overdue = open.filter((t) => { const c = created(t); return !Number.isNaN(c.getTime()) && now - c > hours(t.priority) * 3600000; })
+    const overdue = open.map((t) => /** @type {any} */ (t)).filter((t) => { const c = created(t); return !Number.isNaN(c.getTime()) && +(now) - c > hours(t.priority) * 3600000; })
       .sort((a, b) => created(a) - created(b));
     return { value: overdue.length, examples: overdue.slice(0, 3).map((t) => t.ticketNumber).filter(Boolean) };
   }
@@ -145,6 +146,7 @@ export async function executeIntent(intent, now = new Date(), { slaHours, wareho
   }
 
   const cur = await valueFor(intent.metric, wh, range);
+  /** @type {any} */
   const out = { ...cur, range };
   if (intent.compare) {
     const prev = await valueFor(intent.metric, wh, previousPeriod(intent.period, range, now));
