@@ -15,13 +15,15 @@ import { TicketAIPanel } from '../ai/TicketAIPanel';
 import { TicketInsights } from '../ai/TicketInsights';
 import { ticketDue, ticketRemaining } from '../../utils/ticketTotals';
 import { TicketCharges } from './TicketCharges';
+import { TicketSummary } from './TicketSummary';
+import { TicketPartsPanel } from './TicketSparePartsModal';
 
 // التذكرة المفتوحة بالتفاصيل (التبويبات: البيانات/الحساب/المتابعة/الأدوات)
 // (اتفصل من EnhancedTicketManager.jsx — نفس الكود بالظبط، والبيانات والدوال بتيجي من الشاشة الأم في ctx)
 /** @param {Record<string, any>} props */
 export function TicketFullModal({ ctx }) {
   const {
-    TICKET_SOURCES, TICKET_TYPES, WARRANTY_OPTIONS, WARRANTY_PERIODS, addComment, appUser, callCenters, closeEditModal, completeReminder, copyRatingLink, deleteComment, editComment, editFormData, editMainFaults, editModels, editProductSearchInput, editSelectedMainFaultId, editSelectedModelId, editSelectedProductId, editSelectedSubFaultId, editSubFaults, editingCommentId, editingCommentText, editingTicket, fullTicketView, handleAddSparePart, handleEditSelectSubFault, handleGenerateInvoice, handleRemoveSparePart, handleSearchSparePart, handleUpdateStatus, handleUpdateTicket, newComment, openEditModal, products, reminderAtInput, reminderNoteInput, saveReminder, searchingSpareParts, sendRatingWhatsApp, setEditFormData, setEditProductSearchInput, setEditSelectedMainFaultId, setEditSelectedModelId, setEditSelectedProductId, setEditSelectedSubFaultId, setEditingCommentId, setEditingCommentText, setFullTicketView, setNewComment, setReminderAtInput, setReminderNoteInput, setSelectedTicket, setShowAssignModal, setShowFullTicketModal, setShowSparePartsModal, setSparePartResults, setSparePartSearch, setTicketTab, setTickets, showFullTicketModal, sparePartResults, sparePartSearch, systemSettings, ticketComments, ticketTab, warehouseMap,
+    TICKET_SOURCES, TICKET_TYPES, WARRANTY_OPTIONS, WARRANTY_PERIODS, addComment, appUser, callCenters, closeEditModal, completeReminder, copyRatingLink, deleteComment, editComment, editFormData, editMainFaults, editModels, editProductSearchInput, editSelectedMainFaultId, editSelectedModelId, editSelectedProductId, editSelectedSubFaultId, editSubFaults, editingCommentId, editingCommentText, editingTicket, fullTicketView, handleAddSparePart, handleEditSelectSubFault, handleGenerateInvoice, handleRemoveSparePart, handleSearchSparePart, handleUpdateStatus, handleUpdateTicket, newComment, openEditModal, products, reminderAtInput, reminderNoteInput, saveReminder, searchingSpareParts, sendRatingWhatsApp, setEditFormData, setEditProductSearchInput, setEditSelectedMainFaultId, setEditSelectedModelId, setEditSelectedProductId, setEditSelectedSubFaultId, setEditingCommentId, setEditingCommentText, setFullTicketView, setNewComment, setReminderAtInput, setReminderNoteInput, setSelectedTicket, setShowAssignModal, setShowFullTicketModal, setSparePartResults, setSparePartSearch, setTicketTab, setTickets, showFullTicketModal, sparePartResults, sparePartSearch, systemSettings, ticketComments, ticketTab, warehouseMap,
   } = ctx;
   return (
     showFullTicketModal && fullTicketView && (
@@ -700,10 +702,11 @@ export function TicketFullModal({ ctx }) {
   {/* 🗂️ التذكرة متقسمة تبويبات بدل صفحة واحدة طويلة فيها كل حاجة */}
   <div role="tablist" className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-4 pb-3 bg-white/95 dark:bg-slate-800/95 backdrop-blur border-b border-slate-100 dark:border-slate-700 flex flex-wrap gap-1">
     {[
-      { id: 'info', label: 'البيانات' },
-      { id: 'money', label: `الحساب والقطع${(fullTicketView.spareParts || []).length ? ` (${(fullTicketView.spareParts || []).length})` : ''}` },
+      { id: 'summary', label: 'الملخص' },
+      { id: 'money', label: `القطع والحساب${(fullTicketView.spareParts || []).length ? ` (${(fullTicketView.spareParts || []).length})` : ''}${fullTicketView.partsHold?.status === 'waiting' ? ' · مطلوب قطع' : ''}` },
       { id: 'follow', label: `المتابعة والتعليقات${(ticketComments || []).length ? ` (${ticketComments.length})` : ''}` },
-      { id: 'tools', label: 'الأدوات والطباعة' },
+      { id: 'info', label: 'كل البيانات' },
+      { id: 'tools', label: 'أدوات' },
     ].map((t) => (
       <button key={t.id} type="button" role="tab" aria-selected={ticketTab === t.id} onClick={() => setTicketTab(t.id)}
         className={`px-4 py-2 rounded-lg text-sm font-bold transition-colors ${ticketTab === t.id ? 'bg-teal-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
@@ -711,6 +714,7 @@ export function TicketFullModal({ ctx }) {
       </button>
     ))}
   </div>
+  {ticketTab === 'summary' && <TicketSummary ticket={fullTicketView} ctx={ctx} />}
   {ticketTab === 'tools' && (<>
   {/* 🧾 إيصال الاستلام + رابط التتبع + رد على رسالة العميل */}
   <TicketCustomerTools ticket={fullTicketView} systemSettings={systemSettings} warehouseMap={warehouseMap}
@@ -899,6 +903,8 @@ export function TicketFullModal({ ctx }) {
   {ticketTab === 'money' && (<>
   {/* 📦 قطع غيار مطلوبة من المخزن الرئيسي */}
   <PartsHoldBanner hold={fullTicketView.partsHold} />
+  {/* 🧩 القطع (المركّبة + المطلوبة) وإضافة قطعة وتسجيل دفعة — جوه التذكرة بدل مودال تاني فوقها */}
+  <TicketPartsPanel ctx={ctx} ticket={fullTicketView} />
 
   </>)}
   {ticketTab === 'info' && (<>
@@ -921,7 +927,7 @@ export function TicketFullModal({ ctx }) {
   </>)}
   {ticketTab === 'money' && (<>
   {/* المبالغ */}
-  <div className="grid grid-cols-4 gap-3 text-center">
+  <div className="grid grid-cols-3 gap-3 text-center">
     <div className="bg-teal-50 dark:bg-teal-900/30 p-3 rounded-xl">
       <label className="text-xs block mb-1">الإجمالي للعميل</label>
       <p className="font-black text-lg">{(ticketDue(fullTicketView) || Number(fullTicketView.estimatedCost) || 0).toLocaleString('en-US')} ج</p>
@@ -933,10 +939,6 @@ export function TicketFullModal({ ctx }) {
     <div className="bg-amber-50 dark:bg-amber-900/30 p-3 rounded-xl">
       <label className="text-xs block mb-1">المتبقي</label>
       <p className="font-black text-lg">{ticketRemaining(fullTicketView).toLocaleString('en-US')} ج</p>
-    </div>
-    <div className="bg-purple-50 dark:bg-purple-900/30 p-3 rounded-xl">
-      <label className="text-xs block mb-1">قطع الغيار</label>
-      <p className="font-black text-lg">{(fullTicketView.spareParts || []).length}</p>
     </div>
   </div>
 
@@ -1185,15 +1187,22 @@ export function TicketFullModal({ ctx }) {
   )}
 
   </>)}
-  {/* أزرار الإجراءات */}
-  <div className="flex flex-wrap gap-2 pt-4 border-t">
+  <div className="text-xs text-slate-400 space-y-1 border-t pt-4">
+    <p>تاريخ الإنشاء: {formatDate(fullTicketView.createdAt)}</p>
+    <p>آخر تحديث: {formatDate(fullTicketView.updatedAt)}</p>
+    <p>تم الإنشاء بواسطة: {fullTicketView.createdByName}</p>
+    <p>المركز: {warehouseMap?.[fullTicketView.assignedCenter] || fullTicketView.assignedCenter}</p>
+  </div>
+
+  {/* أزرار الإجراءات — ثابتة تحت (قبل كده كانت في آخر الصفحة بعد كل التفاصيل) */}
+  <div className="sticky bottom-0 z-10 -mx-6 -mb-6 px-6 py-3 bg-white/95 dark:bg-slate-800/95 backdrop-blur flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-700">
     <button onClick={() => { setSelectedTicket(fullTicketView); setShowAssignModal(true); }} className="px-4 py-2 bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded-lg text-sm font-bold">
       <Users size={14} className="inline ml-1"/> تعيين مسؤولين
     </button>
     {/* 🛠️ FIX (باگ حقيقي): مودال قطع الغيار كان موجود بالكامل في الكود
         (جدول + بحث + إضافة) بس مفيش أي زرار في كل الملف بيفتحه خالص -
         يعني الميزة كانت موجودة تقنيًا لكن مستحيل توصلها من الواجهة. */}
-    <button onClick={() => { setSelectedTicket(fullTicketView); setShowSparePartsModal(true); }} className="px-4 py-2 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-lg text-sm font-bold">
+    <button onClick={() => setTicketTab('money')} className="px-4 py-2 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-lg text-sm font-bold">
       <Package size={14} className="inline ml-1"/> قطع الغيار {(fullTicketView.spareParts || []).length > 0 && `(${fullTicketView.spareParts.length})`}
     </button>
     <button onClick={() => openEditModal(fullTicketView)} className="px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-lg text-sm font-bold">
@@ -1210,12 +1219,6 @@ export function TicketFullModal({ ctx }) {
     </button>
   </div>
 
-  <div className="text-xs text-slate-400 space-y-1 border-t pt-4">
-    <p>تاريخ الإنشاء: {formatDate(fullTicketView.createdAt)}</p>
-    <p>آخر تحديث: {formatDate(fullTicketView.updatedAt)}</p>
-    <p>تم الإنشاء بواسطة: {fullTicketView.createdByName}</p>
-    <p>المركز: {warehouseMap?.[fullTicketView.assignedCenter] || fullTicketView.assignedCenter}</p>
-  </div>
 </div>
                 </div>
               </>

@@ -3,7 +3,7 @@ import { doc, getDoc, updateDoc, serverTimestamp, runTransaction, writeBatch, in
 import { db } from '../../firebase/config';
 import { TICKET_TERMINAL_STATUSES, TICKET_STATUSES } from '../../constants/tickets';
 import { showError, showConfirm, showSuccess, showInfo } from '../../utils/alerts';
-import { getPartsSourceName } from '../../utils/branch';
+import { getPartsSourceName, getPartsSourceWarehouse } from '../../utils/branch';
 import { refreshTrackingIfAny } from '../../utils/ticketTracking';
 import { sendWebhookNotification } from '../../utils/communications';
 import { ensureRatingDoc } from '../../utils/ticketRating';
@@ -209,7 +209,7 @@ export function useTicketActions(ctx) {
         await createPartsRequest({ user: appUser, purpose: 'ticket', ticketId, ticketNumber: t?.ticketNumber || '', parts: [{ inventoryId: part.id, serialNumber: part.serialNumber, itemName: part.name, price: part.price, requestedQty: part.quantity || 1, fromWarehouseId: part.warehouseId || 'main' }] });
         const hold = { status: 'waiting' };
         if (fullTicketView?.id === ticketId) setFullTicketView((prev) => (prev ? { ...prev, partsHold: { ...(prev.partsHold || {}), ...hold } } : prev));
-        showSuccess('اتبعت طلب القطعة للمخزن الرئيسي — التذكرة متوقفة على القطع');
+        showSuccess(`اتبعت طلب القطعة لـ${getPartsSourceName()} — هتظهر في التذكرة «مستنية موافقة المخزن»`);
       } catch (e) {
         showError('فشل طلب القطعة: ' + e.message);
       }
@@ -226,7 +226,21 @@ export function useTicketActions(ctx) {
         syncTicketViews(ticketId, res.ticket);
       }
     } catch (e) {
-      showError(e.code === 'insufficient-stock' ? e.message : 'فشل إضافة قطعة الغيار: ' + e.message);
+      if (e.code === 'insufficient-stock' && part?.serialNumber) {
+        // 🆕 القطعة مش كفاية في مخزنك: بدل رسالة «اطلبها» وخلاص، نعرض نطلبها على طول من مخزن الطلبات
+        setGlobalLoading(false);
+        const ok = await showConfirm('القطعة مش متاحة في مخزنك', `${e.message.split('.')[0]}.\n\nتطلبها من ${getPartsSourceName()}؟ هتظهر في التذكرة «مستنية موافقة المخزن» لحد ما يوافق.`);
+        if (!ok) return false;
+        setGlobalLoading(true);
+        try {
+          const t = tickets.find((x) => x.id === ticketId) || (fullTicketView?.id === ticketId ? fullTicketView : null);
+          await createPartsRequest({ user: appUser, purpose: 'ticket', ticketId, ticketNumber: t?.ticketNumber || '', parts: [{ inventoryId: '', serialNumber: part.serialNumber, itemName: part.name, price: part.price, requestedQty: part.quantity || 1, fromWarehouseId: getPartsSourceWarehouse() }] });
+          if (fullTicketView?.id === ticketId) setFullTicketView((prev) => (prev ? { ...prev, partsHold: { ...(prev.partsHold || {}), status: 'waiting' } } : prev));
+          showSuccess(`اتبعت طلب القطعة لـ${getPartsSourceName()}`);
+        } catch (e2) { showError('فشل طلب القطعة: ' + e2.message); }
+      } else {
+        showError(e.code === 'insufficient-stock' ? e.message : 'فشل إضافة قطعة الغيار: ' + e.message);
+      }
     }
     setGlobalLoading(false);
     return added;

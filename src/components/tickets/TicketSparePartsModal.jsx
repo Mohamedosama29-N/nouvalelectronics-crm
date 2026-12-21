@@ -1,23 +1,21 @@
 import React from 'react';
 import { X, Loader2, Search } from 'lucide-react';
 import { showError } from '../../utils/alerts';
+import { TicketRequestedParts } from './TicketRequestedParts';
 
 // مودال إضافة قطع غيار لتذكرة موجودة
 // (اتفصل من EnhancedTicketManager.jsx — نفس الكود بالظبط، والبيانات والدوال بتيجي من الشاشة الأم في ctx)
-/** @param {Record<string, any>} props */
-export function TicketSparePartsModal({ ctx }) {
+/**
+ * 🧩 القطع والحساب (جوه التذكرة نفسها في تبويب «القطع والحساب»، ومن الجدول كمودال):
+ * القطع المركّبة + المطلوبة من المخزن + إضافة قطعة + تسجيل دفعة
+ * @param {{ ctx: Record<string, any>, ticket: any }} props
+ */
+export function TicketPartsPanel({ ctx, ticket }) {
   const {
-    handleAddPayment, handleAddSparePart, handleRemoveSparePart, handleSearchSparePart, searchingSpareParts, selectedTicket, setShowSparePartsModal, setSparePartResults, setSparePartSearch, showSparePartsModal, sparePartResults, sparePartSearch, warehouseMap,
+    handleAddPayment, handleAddSparePart, handleRemoveSparePart, handleSearchSparePart, searchingSpareParts, setSparePartResults, setSparePartSearch, sparePartResults, sparePartSearch, warehouseMap,
   } = ctx;
   return (
-    showSparePartsModal && selectedTicket && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-[1.5rem] p-6 w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-6 border-b pb-4">
-              <h3 className="font-black text-xl">قطع غيار التذكرة #{selectedTicket.ticketNumber}</h3>
-              <button aria-label="إغلاق" onClick={() => setShowSparePartsModal(false)} className="hover:text-rose-600"><X size={24}/></button>
-            </div>
-            <div className="space-y-6">
+      <div className="space-y-6">
               <div className="border rounded-xl overflow-hidden">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 dark:bg-slate-900/50">
@@ -30,20 +28,20 @@ export function TicketSparePartsModal({ ctx }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {(selectedTicket.spareParts || []).map((p, i) => (
+                    {(ticket.spareParts || []).map((p, i) => (
                       <tr key={i}>
                         <td className="p-3 font-bold">{p.name}</td>
                         <td className="p-3 text-center">{p.quantity}</td>
                         <td className="p-3 text-center">{p.price} ج</td>
                         <td className="p-3 text-center font-black">{p.quantity * p.price} ج</td>
                         <td className="p-3 text-center">
-                          <button aria-label="إغلاق" onClick={() => handleRemoveSparePart(selectedTicket.id, p.id)} className="text-rose-500 hover:text-rose-700">
+                          <button aria-label="إغلاق" onClick={() => handleRemoveSparePart(ticket.id, p.id)} className="text-rose-500 hover:text-rose-700">
                             <X size={16}/>
                           </button>
                         </td>
                       </tr>
                     ))}
-                    {(selectedTicket.spareParts || []).length === 0 && (
+                    {(ticket.spareParts || []).length === 0 && (
                       <tr>
                         <td colSpan={5} className="p-6 text-center text-slate-400">مفيش قطع غيار</td>
                       </tr>
@@ -52,6 +50,12 @@ export function TicketSparePartsModal({ ctx }) {
                 </table>
               </div>
               
+              {/* 📦 قطع مطلوبة من المخزن ولسه ما اتضافتش (بتظهر هنا من أول ما تتطلب) */}
+              <div>
+                <h4 className="font-bold mb-2 text-sm">قطع مطلوبة من المخزن</h4>
+                <TicketRequestedParts ticket={ticket} warehouseMap={warehouseMap} />
+              </div>
+
               <div className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl">
                 <h4 className="font-bold mb-3">إضافة قطعة غيار من المخزون</h4>
                 <div className="flex gap-2">
@@ -73,7 +77,7 @@ export function TicketSparePartsModal({ ctx }) {
                       <button
                         key={item.id}
                         onClick={() => {
-                          handleAddSparePart(selectedTicket.id, {
+                          handleAddSparePart(ticket.id, {
                             id: item.id,
                             serialNumber: item.serialNumber,
                             name: item.name,
@@ -113,7 +117,7 @@ export function TicketSparePartsModal({ ctx }) {
                     const qty = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('partQty')).value) || 1;
                     const price = parseFloat(/** @type {HTMLInputElement} */ (document.getElementById('partPrice')).value) || 0;
                     if (!name) return showError("من فضلك اكتب اسم القطعة");
-                    handleAddSparePart(selectedTicket.id, { name, quantity: qty, price });
+                    handleAddSparePart(ticket.id, { name, quantity: qty, price });
                     /** @type {HTMLInputElement} */ (document.getElementById('partName')).value = '';
                     /** @type {HTMLInputElement} */ (document.getElementById('partPrice')).value = '';
                   }} className="mt-2 w-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-white py-2 rounded-lg font-bold text-sm">إضافة يدوية (بدون ربط بالمخزون)</button>
@@ -127,14 +131,28 @@ export function TicketSparePartsModal({ ctx }) {
                   <button onClick={() => {
                     const amount = parseFloat(/** @type {HTMLInputElement} */ (document.getElementById('paymentAmount')).value);
                     if (!amount || amount <= 0) return showError("مبلغ غير صحيح");
-                    handleAddPayment(selectedTicket.id, amount);
+                    handleAddPayment(ticket.id, amount);
                     /** @type {HTMLInputElement} */ (document.getElementById('paymentAmount')).value = '';
                   }} className="bg-emerald-600 text-white px-6 py-2 rounded-lg font-bold text-sm">إضافة</button>
                 </div>
               </div>
-              
-              <button onClick={() => setShowSparePartsModal(false)} className="w-full bg-slate-100 dark:bg-slate-700 py-3 rounded-xl font-bold">إغلاق</button>
+      </div>
+  );
+}
+
+/** @param {Record<string, any>} props */
+export function TicketSparePartsModal({ ctx }) {
+  const { selectedTicket, setShowSparePartsModal, showSparePartsModal } = ctx;
+  return (
+    showSparePartsModal && selectedTicket && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-800 rounded-[1.5rem] p-6 w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-6 border-b pb-4">
+              <h3 className="font-black text-xl">قطع غيار التذكرة #{selectedTicket.ticketNumber}</h3>
+              <button aria-label="إغلاق" onClick={() => setShowSparePartsModal(false)} className="hover:text-rose-600"><X size={24}/></button>
             </div>
+            <TicketPartsPanel ctx={ctx} ticket={selectedTicket} />
+            <button onClick={() => setShowSparePartsModal(false)} className="mt-6 w-full bg-slate-100 dark:bg-slate-700 py-3 rounded-xl font-bold">إغلاق</button>
           </div>
         </div>
       )

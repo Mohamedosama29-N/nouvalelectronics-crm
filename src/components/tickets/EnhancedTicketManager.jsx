@@ -41,7 +41,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
   const [assignData, setAssignData] = useState({ technician: '', center: '', callCenter: '' });
   const [showFullTicketModal, setShowFullTicketModal] = useState(false);
   const [fullTicketView, setFullTicketView] = useState(null);
-  const [ticketTab, setTicketTab] = useState('info');
+  const [ticketTab, setTicketTab] = useState('summary');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [ticketComments, setTicketComments] = useState([]);
   const [newComment, setNewComment] = useState('');
@@ -582,7 +582,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   setNewComment('');
   setEditingCommentId(null);
   setEditingCommentText('');
-  setTicketTab('info');
+  setTicketTab('summary');
   setShowFullTicketModal(true);
 };
 
@@ -686,7 +686,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
 
       {/* ===== مودال فتح التذكرة كاملة ===== */}
       {/* التذكرة المفتوحة بالتفاصيل (التبويبات: البيانات/الحساب/المتابعة/الأدوات) */}
-      <TicketFullModal ctx={{ TICKET_SOURCES, TICKET_TYPES, WARRANTY_OPTIONS, WARRANTY_PERIODS, addComment, appUser, callCenters, closeEditModal, completeReminder, copyRatingLink, deleteComment, editComment, editFormData, editMainFaults, editModels, editProductSearchInput, editSelectedMainFaultId, editSelectedModelId, editSelectedProductId, editSelectedSubFaultId, editSubFaults, editingCommentId, editingCommentText, editingTicket, fullTicketView, handleAddSparePart, handleEditSelectSubFault, handleGenerateInvoice, handleRemoveSparePart, handleSearchSparePart, handleUpdateStatus, handleUpdateTicket, newComment, openEditModal, products, reminderAtInput, reminderNoteInput, saveReminder, searchingSpareParts, sendRatingWhatsApp, setEditFormData, setEditProductSearchInput, setEditSelectedMainFaultId, setEditSelectedModelId, setEditSelectedProductId, setEditSelectedSubFaultId, setEditingCommentId, setEditingCommentText, setFullTicketView, setNewComment, setReminderAtInput, setReminderNoteInput, setSelectedTicket, setShowAssignModal, setShowFullTicketModal, setShowSparePartsModal, setSparePartResults, setSparePartSearch, setTicketTab, setTickets, showFullTicketModal, sparePartResults, sparePartSearch, systemSettings, ticketComments, ticketTab, warehouseMap }} />
+      <TicketFullModal ctx={{ handleAddPayment, TICKET_SOURCES, TICKET_TYPES, WARRANTY_OPTIONS, WARRANTY_PERIODS, addComment, appUser, callCenters, closeEditModal, completeReminder, copyRatingLink, deleteComment, editComment, editFormData, editMainFaults, editModels, editProductSearchInput, editSelectedMainFaultId, editSelectedModelId, editSelectedProductId, editSelectedSubFaultId, editSubFaults, editingCommentId, editingCommentText, editingTicket, fullTicketView, handleAddSparePart, handleEditSelectSubFault, handleGenerateInvoice, handleRemoveSparePart, handleSearchSparePart, handleUpdateStatus, handleUpdateTicket, newComment, openEditModal, products, reminderAtInput, reminderNoteInput, saveReminder, searchingSpareParts, sendRatingWhatsApp, setEditFormData, setEditProductSearchInput, setEditSelectedMainFaultId, setEditSelectedModelId, setEditSelectedProductId, setEditSelectedSubFaultId, setEditingCommentId, setEditingCommentText, setFullTicketView, setNewComment, setReminderAtInput, setReminderNoteInput, setSelectedTicket, setShowAssignModal, setShowFullTicketModal, setShowSparePartsModal, setSparePartResults, setSparePartSearch, setTicketTab, setTickets, showFullTicketModal, sparePartResults, sparePartSearch, systemSettings, ticketComments, ticketTab, warehouseMap }} />
 
       {/* ===== مودال تعيين مسؤولين ===== */}
       {showAssignModal && selectedTicket && (

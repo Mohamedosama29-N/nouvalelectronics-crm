@@ -219,7 +219,8 @@ export async function markPartsRequestRejected(req, reason, user) {
       const hold = cur.partsHold || {};
       const waitingIds = (hold.waitingIds || []).filter((x) => x !== req.id);
       tx.update(r, {
-        partsHold: { ...hold, waitingIds, status: 'rejected', rejectReason: reason, rejectedAt: nowIso() },
+        // 🛠️ لو لسه فيه طلبات تانية مستنية، التذكرة تفضل «مستنية» (كانت بتتعلّم «اترفض» كلها بسبب طلب واحد)
+        partsHold: { ...hold, waitingIds, status: waitingIds.length ? 'waiting' : 'rejected', rejectReason: reason, rejectedAt: nowIso() },
         history: [...(cur.history || []), { action: `طلب القطع اترفض: ${reason}`, timestamp: nowIso(), by: by(user) }],
         updatedAt: serverTimestamp(),
       });

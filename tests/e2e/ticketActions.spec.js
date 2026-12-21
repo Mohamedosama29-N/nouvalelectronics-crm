@@ -24,7 +24,7 @@ test('إجراءات التذكرة: حالة + تعليق/تراجع + دفعة
   await expect(page.getByText('تعليق اختبار')).toBeVisible();
 
   // قطعة يدوية + دفعة (السيرفر بيتأكد إن المدفوع = سجل الدفعات)
-  await page.getByRole('tab', { name: /الحساب والقطع/ }).click();
+  await page.getByRole('tab', { name: /القطع والحساب/ }).click();
   await page.getByRole('button', { name: /^قطع الغيار/ }).click();
   await page.locator('summary').filter({ hasText: 'يدوي' }).first().click();
   await page.locator('#partName').fill('قطعة يدوية');
@@ -38,7 +38,7 @@ test('إجراءات التذكرة: حالة + تعليق/تراجع + دفعة
   await expect(page.locator('.swal2-popup')).not.toContainText('مش مطابق');
   await expect(page.locator('.swal2-popup')).not.toContainText('فشل');
   await confirmDialog(page);
-  await page.getByRole('button', { name: 'إغلاق', exact: true }).last().click();
+  // (القطع والدفع بقوا جوه التذكرة نفسها — مفيش مودال تاني يتقفل)
 
   // تعديل التذكرة
   await page.getByRole('button', { name: /تعديل التذكرة/ }).click();

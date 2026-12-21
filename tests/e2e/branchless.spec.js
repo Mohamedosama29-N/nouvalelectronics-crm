@@ -47,7 +47,7 @@ test('مركز صيانة بدون فرع: إجراءات التذكرة (حال
   await page.locator('input[placeholder*="أضف تعليق"]').fill('تعليق المركز');
   await page.getByRole('button', { name: 'إضافة', exact: true }).click();
   await expect(page.getByText('تعليق المركز')).toBeVisible();
-  await page.getByRole('tab', { name: /الحساب والقطع/ }).click();
+  await page.getByRole('tab', { name: /القطع والحساب/ }).click();
   await page.getByRole('button', { name: /^قطع الغيار/ }).click();
   await page.locator('summary').filter({ hasText: 'يدوي' }).first().click();
   await page.locator('#partName').fill('قطعة المركز');
