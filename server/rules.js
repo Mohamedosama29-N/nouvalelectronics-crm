@@ -15,6 +15,28 @@ export const isPublicGet = (path) => PUBLIC_GET.some((r) => r.test(path));
 const deny = (msg) => { throw new DbError('permission-denied', msg); };
 const keysOf = (w) => Object.keys(w.data || {}).map((k) => k.split('.')[0]);
 
+/**
+ * 📦 «مالوش مخزن» بيشيل قطعة من تذكرته (اتصرفت له بعد موافقة المخزن): القطعة بترجع لنفس الصنف في المخزن.
+ * ده التحريك الوحيد المسموح له: زيادة كمية بس، بنفس كمية قطعة متخصمة كانت على تذكرة، والتذكرة نفسها
+ * بتتحدّث في نفس العملية والقطعة دي اتشالت منها. (قبل كده كان بيترفض: «فشل حذف قطعة الغيار: مالكش مخزن»)
+ */
+export function isTicketPartReturn(w, writes, before) {
+  if (w.type === 'delete' || (w.type === 'set' && !w.merge)) return false;
+  if (keysOf(w).some((k) => !['quantity', 'updatedAt'].includes(k))) return false;
+  const invId = w.path.split('/')[1];
+  const cur = before(w.path);
+  const delta = (Number(w.data?.quantity) || 0) - (Number(cur?.quantity) || 0);
+  if (!cur || !(delta > 0)) return false;
+  return writes.some((t) => {
+    if (!t.path.startsWith('tickets/') || t.path.split('/').length !== 2 || t.type === 'delete') return false;
+    const old = before(t.path)?.spareParts;
+    const now = t.data?.spareParts;
+    if (!Array.isArray(old) || !Array.isArray(now)) return false;
+    const deducted = (list) => list.filter((p) => p && p.id === invId && p.stockDeducted).reduce((n, p) => n + (Number(p.quantity) || 1), 0);
+    return deducted(old) - deducted(now) === delta;
+  });
+}
+
 /** كتابات صفحات العملاء (من غير دخول) */
 export function authorizePublic(writes, before) {
   if (writes.length !== 1) deny('غير مسموح');
@@ -95,7 +117,7 @@ export function makeAuthorizer(emp) {
       const isCreate = segs.length === 2 && w.type !== 'delete' && !before(w.path);
       // 📦 الموظف «مالوش مخزن»: مايقدرش يحرّك المخزون بنفسه (لا بيع ولا صرف على تذكرة) — لازم طلب من المخزن الرئيسي
       // (و«بدون فرع» نفس الحكم حتى لو معاه «يشوف المخزن الرئيسي» — دي عرض بس)
-      if (coll === 'inventory' && !admin && mustRequestParts(emp)) deny('مالكش مخزن — اعمل طلب تحويل للقطع');
+      if (coll === 'inventory' && !admin && mustRequestParts(emp) && !isTicketPartReturn(w, writes, before)) deny('مالكش مخزن — اعمل طلب تحويل للقطع');
       // 🛡️ الفاتورة بعد ما تتعمل: غير الأدمن يقدر يسجّل دفعات عليها بس — مش يغيّر إجماليها أو أصنافها
       // (قبل كده أي موظف مسجّل دخول يقدر يعدّل finalTotal لفاتورة من المتصفح والتقارير تتغير)
       if (coll === 'transactions' && segs.length === 2 && !admin && !isCreate && w.type !== 'delete') {

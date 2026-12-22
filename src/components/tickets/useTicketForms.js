@@ -1,4 +1,5 @@
 import { requirePerm, hasPerm } from '../../utils/permissions';
+import { missingTicketFields } from '../../utils/ticketRequired';
 import { showError, showInfo, showSuccess } from '../../utils/alerts';
 import { normalizePhone, normalizeSearch, buildSearchTokens } from '../../utils/search';
 import { query, collection, where, getDocs, addDoc, serverTimestamp, updateDoc, doc, increment, getDoc } from 'firebase/firestore';
@@ -17,7 +18,7 @@ import { recordAudit } from '../../utils/audit';
 // (اتنقلت من EnhancedTicketManager.jsx زي ما هي — الحالة والدوال التانية بتيجي من الشاشة في ctx)
 export function useTicketForms(ctx) {
   const {
-    appUser, currentTicketsPage, editFormData, editingTicket, fullTicketView, initEditFaultSelection, loadTickets, makeRatingToken, newTicket, newTicketSpareParts, resetSelections, setEditFormData, setEditingTicket, setFullTicketView, setGlobalLoading, setLastDoc, setNewTicket, setNewTicketSpareParts, setSelectedTicket, setShowAddModal, setShowFullTicketModal, setShowHistoryModal, setTicketHistory, trackingOpts,
+    setTicketFormErrors, appUser, currentTicketsPage, editFormData, editingTicket, fullTicketView, initEditFaultSelection, loadTickets, makeRatingToken, newTicket, newTicketSpareParts, resetSelections, setEditFormData, setEditingTicket, setFullTicketView, setGlobalLoading, setLastDoc, setNewTicket, setNewTicketSpareParts, setSelectedTicket, setShowAddModal, setShowFullTicketModal, setShowHistoryModal, setTicketHistory, trackingOpts,
   } = ctx;
 
   // ========== إضافة تذكرة ==========
@@ -39,10 +40,14 @@ export function useTicketForms(ctx) {
     if (!requirePerm(appUser, 'addTicket')) return;
     if (!assignPermsOk(newTicket)) return;
     
-    if (!newTicket.customerName || !newTicket.customerPhone) {
-      showError("اسم العميل ورقم الهاتف مطلوبان");
+    // ✅ الخانات الإجبارية (الاسم، الموبايل، مجموعة المنتج، الموديل، الجهاز، الضمان، المركز الأقرب، الحالة)
+    const missing = missingTicketFields({ ...newTicket, assignedMaintenanceCenter: newTicket.assignedMaintenanceCenter || appUser?.maintenanceCenter || '' });
+    if (missing.length) {
+      setTicketFormErrors(missing.map((m) => m.key));
+      showError(`كمّل الخانات دي الأول:\n${missing.map((m) => `• ${m.label}`).join('\n')}`);
       return;
     }
+    setTicketFormErrors([]);
 
     setGlobalLoading(true);
     
@@ -117,7 +122,7 @@ export function useTicketForms(ctx) {
         updatedAt: serverTimestamp(),
         createdBy: appUser.id,
         createdByName: appUser.name,
-        statusHistory: [{ status: 'created', timestamp: new Date().toISOString(), by: appUser.name }],
+        statusHistory: [{ status: newTicket.status || 'created', timestamp: new Date().toISOString(), by: appUser.name }],
         history: [{ action: 'إنشاء تذكرة', timestamp: new Date().toISOString(), by: appUser.name }],
         // ✅ إضافة Follow up
   followUp: newTicket.followUp || {
@@ -190,7 +195,7 @@ export function useTicketForms(ctx) {
       subFaultCode: '', subFaultDescription: '',
       additionalFaults: [],
       productCode: '', issue: '',
-      status: 'created', priority: 'medium',
+      status: '', priority: 'medium',
       warrantyStatus: '', warrantyPeriod: '', ticketType: '', source: '', nearestBranch: '',
       assignedTechnician: '', assignedMaintenanceCenter: '', assignedCallCenter: '',
       estimatedCost: 0, estimatedDuration: '', notes: '', spareParts: [], tags: [],

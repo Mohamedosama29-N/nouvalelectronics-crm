@@ -13,8 +13,10 @@ import { TicketQualityCheck } from '../ai/TicketQualityCheck';
 /** @param {Record<string, any>} props */
 export function TicketAddModal({ ctx }) {
   const {
-    TICKET_SOURCES, TICKET_TYPES, WARRANTY_PERIODS, callCenters, customerSearch, filteredCustomers, handleAddAnotherFault, handleAddNewTicketSparePart, handleAddTicket, handleNewTicketSparePartQtyChange, handleRemoveAdditionalFault, handleRemoveNewTicketSparePart, handleSearchSparePart, handleSelectSubFault, mainFaults, models, newTicket, newTicketSpareParts, productSearchInput, products, searchingSpareParts, selectCustomer, selectedMainFaultId, selectedModelId, selectedProductId, selectedSubFaultId, setCustomerSearch, setNewTicket, setProductSearchInput, setSelectedMainFaultId, setSelectedModelId, setSelectedProductId, setSelectedSubFaultId, setShowAddModal, setShowCustomerDropdown, setSparePartSearch, showAddModal, showCustomerDropdown, sparePartResults, sparePartSearch, subFaults, systemSettings, warehouseMap,
+    TICKET_SOURCES, TICKET_TYPES, WARRANTY_PERIODS, callCenters, customerSearch, filteredCustomers, handleAddAnotherFault, handleAddNewTicketSparePart, handleAddTicket, handleNewTicketSparePartQtyChange, handleRemoveAdditionalFault, handleRemoveNewTicketSparePart, handleSearchSparePart, handleSelectSubFault, mainFaults, models, newTicket, newTicketSpareParts, productSearchInput, products, searchingSpareParts, selectCustomer, selectedMainFaultId, selectedModelId, selectedProductId, selectedSubFaultId, setCustomerSearch, setNewTicket, setProductSearchInput, setSelectedMainFaultId, setSelectedModelId, setSelectedProductId, setSelectedSubFaultId, setShowAddModal, setShowCustomerDropdown, setSparePartSearch, showAddModal, showCustomerDropdown, sparePartResults, sparePartSearch, subFaults, systemSettings, warehouseMap, appUser, ticketFormErrors,
   } = ctx;
+  // الخانة الإجبارية الناقصة بتتعلّم بالأحمر بعد ما يدوس «حفظ»
+  const fieldErr = (k) => ((ticketFormErrors || []).includes(k) ? ' !border-rose-500 ring-2 ring-rose-200' : '');
   return (
     showAddModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
@@ -57,11 +59,11 @@ export function TicketAddModal({ ctx }) {
   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
     <div>
       <label className="block text-xs font-bold mb-1">اسم العميل *</label>
-      <input required className="w-full border p-3 rounded-xl text-sm" value={newTicket.customerName} onChange={e => setNewTicket({...newTicket, customerName: e.target.value})} />
+      <input required className={`w-full border p-3 rounded-xl text-sm${fieldErr('customerName')}`} value={newTicket.customerName} onChange={e => setNewTicket({...newTicket, customerName: e.target.value})} />
     </div>
     <div>
-      <label className="block text-xs font-bold mb-1">رقم الهاتف *</label>
-      <input required className="w-full border p-3 rounded-xl text-sm font-mono" value={newTicket.customerPhone} onChange={e => setNewTicket({...newTicket, customerPhone: e.target.value})} dir="ltr" />
+      <label className="block text-xs font-bold mb-1">رقم الموبايل *</label>
+      <input required className={`w-full border p-3 rounded-xl text-sm font-mono${fieldErr('customerPhone')}`} value={newTicket.customerPhone} onChange={e => setNewTicket({...newTicket, customerPhone: e.target.value})} dir="ltr" />
     </div>
     <div>
       <label className="block text-xs font-bold mb-1">رقم ثاني</label>
@@ -102,12 +104,12 @@ export function TicketAddModal({ ctx }) {
   {/* القوائم المتتالية */}
   <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-teal-50 dark:bg-teal-900/30 p-4 rounded-xl">
     <div>
-      <label className="block text-xs font-bold mb-1 text-teal-800 dark:text-teal-300">المنتج</label>
+      <label className="block text-xs font-bold mb-1 text-teal-800 dark:text-teal-300">مجموعة المنتج *</label>
       {/* 🆕 FIX: تحويل الليستة لخانة قابلة للكتابة (بحث مباشر) بدل السكرول في
           ليستة طويلة - اكتب أي جزء من اسم المنتج وهيبان في الاقتراحات */}
       <input
         list="products-datalist"
-        className="w-full border p-3 rounded-xl text-sm bg-white dark:bg-slate-900"
+        className={`w-full border p-3 rounded-xl text-sm bg-white dark:bg-slate-900${fieldErr('device')}`}
         placeholder="اكتب اسم المنتج للبحث..."
         value={productSearchInput}
         onChange={e => {
@@ -131,8 +133,8 @@ export function TicketAddModal({ ctx }) {
     </div>
 
     <div>
-      <label className="block text-xs font-bold mb-1 text-teal-800 dark:text-teal-300">الموديل</label>
-      <select className="w-full border p-3 rounded-xl text-sm bg-white dark:bg-slate-900 disabled:opacity-50" value={selectedModelId} onChange={e => {
+      <label className="block text-xs font-bold mb-1 text-teal-800 dark:text-teal-300">الموديل *</label>
+      <select className={`w-full border p-3 rounded-xl text-sm bg-white dark:bg-slate-900 disabled:opacity-50${fieldErr('deviceModel')}`} value={selectedModelId} onChange={e => {
         setSelectedModelId(e.target.value);
         setSelectedMainFaultId('');
         setSelectedSubFaultId('');
@@ -198,8 +200,8 @@ export function TicketAddModal({ ctx }) {
 
   {/* السيريال */}
   <div>
-    <label className="block text-xs font-bold mb-1">السيريال التسلسلي للجهاز</label>
-    <input className="w-full border p-3 rounded-xl text-sm font-mono" value={newTicket.deviceSerial} onChange={e => setNewTicket({...newTicket, deviceSerial: e.target.value})} placeholder="السيريال التسلسلي" />
+    <label className="block text-xs font-bold mb-1">الجهاز (السيريال التسلسلي) *</label>
+    <input className={`w-full border p-3 rounded-xl text-sm font-mono${fieldErr('deviceSerial')}`} value={newTicket.deviceSerial} onChange={e => setNewTicket({...newTicket, deviceSerial: e.target.value})} placeholder="السيريال التسلسلي" />
   </div>
 
   {/* 🆕 كود المنتج - كان بيتعبى تلقائي بس من شيت أكواد الأعطال ومش ظاهر
@@ -296,8 +298,8 @@ export function TicketAddModal({ ctx }) {
   {/* الضمان والنوع والمصدر */}
   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
     <div>
-      <label className="block text-xs font-bold mb-1">حالة الضمان</label>
-      <select className="w-full border p-3 rounded-xl text-sm" value={newTicket.warrantyStatus || ''} onChange={e => {
+      <label className="block text-xs font-bold mb-1">حالة الضمان *</label>
+      <select className={`w-full border p-3 rounded-xl text-sm${fieldErr('warrantyStatus')}`} value={newTicket.warrantyStatus || ''} onChange={e => {
         const newStatus = e.target.value;
         // 🆕 "غير معرف" يكمل على طول من غير خانة مدة، و"فاتورة اصلاح" بتظهر
         // لها خانة اختيار المدة زي "داخل الضمان" بالظبط
@@ -405,8 +407,9 @@ export function TicketAddModal({ ctx }) {
   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
     <div>
       {/* 🆕 إمكانية اختيار الحالة عند الإنشاء - كانت دايمًا "إنشاء" تلقائي */}
-      <label className="block text-xs font-bold mb-1">الحالة</label>
-      <select className="w-full border p-3 rounded-xl text-sm" value={newTicket.status} onChange={e => setNewTicket({...newTicket, status: e.target.value})}>
+      <label className="block text-xs font-bold mb-1">الحالة *</label>
+      <select className={`w-full border p-3 rounded-xl text-sm${fieldErr('status')}`} value={newTicket.status || ''} onChange={e => setNewTicket({...newTicket, status: e.target.value})}>
+        <option value="">-- اختار الحالة --</option>
         {TICKET_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
       </select>
     </div>
@@ -434,9 +437,9 @@ export function TicketAddModal({ ctx }) {
       </select>
     </div>
     <div>
-      <label className="block text-xs font-bold mb-1">مركز الصيانة</label>
-      <select className="w-full border p-3 rounded-xl text-sm" value={newTicket.assignedMaintenanceCenter} onChange={e => setNewTicket({...newTicket, assignedMaintenanceCenter: e.target.value})}>
-        <option value="">-- غير محدد --</option>
+      <label className="block text-xs font-bold mb-1">مركز الصيانة الأقرب *</label>
+      <select className={`w-full border p-3 rounded-xl text-sm${fieldErr('assignedMaintenanceCenter')}`} value={newTicket.assignedMaintenanceCenter || appUser?.maintenanceCenter || ''} onChange={e => setNewTicket({...newTicket, assignedMaintenanceCenter: e.target.value})}>
+        <option value="">-- اختار المركز الأقرب --</option>
         {(systemSettings?.maintenanceCenters || []).map(center => (
           <option key={typeof center === 'string' ? center : center.value} value={typeof center === 'string' ? center : center.name}>
             {typeof center === 'string' ? center : center.name}

@@ -42,6 +42,7 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
   const [showFullTicketModal, setShowFullTicketModal] = useState(false);
   const [fullTicketView, setFullTicketView] = useState(null);
   const [ticketTab, setTicketTab] = useState('summary');
+  const [ticketFormErrors, setTicketFormErrors] = useState(/** @type {string[]} */ ([]));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [ticketComments, setTicketComments] = useState([]);
   const [newComment, setNewComment] = useState('');
@@ -134,7 +135,8 @@ export function EnhancedTicketManager({ systemSettings, setGlobalLoading, appUse
     // بيتسجل في mainFaultCode/subFaultCode (زي القديم)، والباقي هنا
     additionalFaults: [],
     productCode: '',
-    issue: '', status: 'created', priority: 'medium',
+    // الحالة فاضية: الموظف لازم يختارها (كانت «إنشاء» تلقائي)
+    issue: '', status: '', priority: 'medium',
     warrantyStatus: '', warrantyPeriod: '', ticketType: '', source: '', nearestBranch: '',
     assignedTechnician: '', assignedMaintenanceCenter: '', assignedCallCenter: '',
     estimatedCost: 0, estimatedDuration: '', notes: '', spareParts: [], tags: [],
@@ -672,7 +674,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
   const { handleEditSelectSubFault, handleSearchSparePart, initEditFaultSelection, handleSelectSubFault, handleAddNewTicketSparePart, handleRemoveNewTicketSparePart, handleNewTicketSparePartQtyChange, handleAddAnotherFault, handleRemoveAdditionalFault, resetSelections, selectCustomer } = useTicketFaultCodes({ appUser, editMainFaults, editSelectedMainFaultId, editSelectedModelId, editSelectedProductId, editSubFaults, editingTicket, handleAddSparePart, linkSeqRef, mainFaults, newTicket, newTicketSpareParts, selectedMainFaultId, selectedModelId, selectedProductId, selectedSubFaultId, setCustomerSearch, setEditFormData, setEditProductSearchInput, setEditSelectedMainFaultId, setEditSelectedModelId, setEditSelectedProductId, setEditSelectedSubFaultId, setNewTicket, setNewTicketSpareParts, setProductSearchInput, setSearchingSpareParts, setSelectedMainFaultId, setSelectedModelId, setSelectedProductId, setSelectedSubFaultId, setShowCustomerDropdown, setSparePartResults, setSparePartSearch, sparePartSearch, subFaults, whName });
 
   // إنشاء وتعديل التذكرة
-  const { handleAddTicket, handleViewHistory, closeEditModal, openEditModal, handleUpdateTicket } = useTicketForms({ appUser, currentTicketsPage, editFormData, editingTicket, fullTicketView, initEditFaultSelection, loadTickets, makeRatingToken, newTicket, newTicketSpareParts, resetSelections, setEditFormData, setEditingTicket, setFullTicketView, setGlobalLoading, setLastDoc, setNewTicket, setNewTicketSpareParts, setSelectedTicket, setShowAddModal, setShowFullTicketModal, setShowHistoryModal, setTicketHistory, trackingOpts });
+  const { handleAddTicket, handleViewHistory, closeEditModal, openEditModal, handleUpdateTicket } = useTicketForms({ setTicketFormErrors, appUser, currentTicketsPage, editFormData, editingTicket, fullTicketView, initEditFaultSelection, loadTickets, makeRatingToken, newTicket, newTicketSpareParts, resetSelections, setEditFormData, setEditingTicket, setFullTicketView, setGlobalLoading, setLastDoc, setNewTicket, setNewTicketSpareParts, setSelectedTicket, setShowAddModal, setShowFullTicketModal, setShowHistoryModal, setTicketHistory, trackingOpts });
 
   // التعليقات وتصدير التذاكر
   const { handleExportAllFilteredTickets, addComment, editComment, deleteComment } = useTicketComments({ WARRANTY_PERIODS, appUser, dateRange, debouncedSearch, editingCommentText, filterBranch, filterMaintenanceCenter, filterPriority, filterSource, filterStatus, filterTechnician, filterTicketType, filterWarranty, fullTicketView, newComment, setEditingCommentId, setEditingCommentText, setExportingTickets, setNewComment, setTicketComments, showOverdueOnly, systemSettings, ticketComments });
@@ -682,7 +684,7 @@ const loadTickets = useCallback(async (targetPage = 1) => {
       
       {/* ===== مودال إضافة تذكرة ===== */}
       {/* مودال إنشاء تذكرة جديدة */}
-      <TicketAddModal ctx={{ TICKET_SOURCES, TICKET_TYPES, WARRANTY_PERIODS, callCenters, customerSearch, filteredCustomers, handleAddAnotherFault, handleAddNewTicketSparePart, handleAddTicket, handleNewTicketSparePartQtyChange, handleRemoveAdditionalFault, handleRemoveNewTicketSparePart, handleSearchSparePart, handleSelectSubFault, mainFaults, models, newTicket, newTicketSpareParts, productSearchInput, products, searchingSpareParts, selectCustomer, selectedMainFaultId, selectedModelId, selectedProductId, selectedSubFaultId, setCustomerSearch, setNewTicket, setProductSearchInput, setSelectedMainFaultId, setSelectedModelId, setSelectedProductId, setSelectedSubFaultId, setShowAddModal, setShowCustomerDropdown, setSparePartSearch, showAddModal, showCustomerDropdown, sparePartResults, sparePartSearch, subFaults, systemSettings, warehouseMap }} />
+      <TicketAddModal ctx={{ ticketFormErrors, appUser, TICKET_SOURCES, TICKET_TYPES, WARRANTY_PERIODS, callCenters, customerSearch, filteredCustomers, handleAddAnotherFault, handleAddNewTicketSparePart, handleAddTicket, handleNewTicketSparePartQtyChange, handleRemoveAdditionalFault, handleRemoveNewTicketSparePart, handleSearchSparePart, handleSelectSubFault, mainFaults, models, newTicket, newTicketSpareParts, productSearchInput, products, searchingSpareParts, selectCustomer, selectedMainFaultId, selectedModelId, selectedProductId, selectedSubFaultId, setCustomerSearch, setNewTicket, setProductSearchInput, setSelectedMainFaultId, setSelectedModelId, setSelectedProductId, setSelectedSubFaultId, setShowAddModal, setShowCustomerDropdown, setSparePartSearch, showAddModal, showCustomerDropdown, sparePartResults, sparePartSearch, subFaults, systemSettings, warehouseMap }} />
 
       {/* ===== مودال فتح التذكرة كاملة ===== */}
       {/* التذكرة المفتوحة بالتفاصيل (التبويبات: البيانات/الحساب/المتابعة/الأدوات) */}

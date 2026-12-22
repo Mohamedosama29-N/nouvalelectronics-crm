@@ -25,7 +25,7 @@ test('تذكرة جديدة: كود العطل PL0302 بيربط قطعة 920 ل
   await go(page, 'تذاكر الصيانة');
   await page.getByRole('button', { name: /تذكرة جديدة/ }).click();
   await page.locator('label:has-text("اسم العميل") ~ input').first().fill('عميل تذكرة');
-  await page.locator('label:has-text("رقم الهاتف") ~ input').first().fill('01098765432');
+  await page.locator('label:has-text("رقم الموبايل") ~ input').first().fill('01098765432');
   await page.locator('input[placeholder*="اكتب اسم المنتج"]').first().fill('غلاية');
   await page.waitForTimeout(800); // خانة المنتج datalist: كتابة الاسم كامل بتختاره
   const pick = async (placeholder, text) => {

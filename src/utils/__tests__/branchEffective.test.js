@@ -28,3 +28,23 @@ describe('«يشوف المخزن الرئيسي» = عرض بس', () => {
     expect(any).toContainEqual(['assignedMaintenanceCenter', 'مركز المعادي']);
   });
 });
+
+describe('«مالوش مخزن» بيشيل قطعة من تذكرته', () => {
+  const tech = { id: 'u2', name: 'فني', role: 'technician', assignedWarehouseId: NO_BRANCH, permissions: { requestPartsOnly: true } };
+  const docs = {
+    'inventory/i6': { quantity: 3 },
+    'tickets/t1': { spareParts: [{ id: 'i6', name: 'موتور', quantity: 1, stockDeducted: true }, { id: 'manual-1', name: 'يدوي', quantity: 1 }] },
+  };
+  const before = (p) => docs[p];
+  const authorize = makeAuthorizer(tech);
+  const ticketW = { type: 'update', path: 'tickets/t1', data: { spareParts: [{ id: 'manual-1', name: 'يدوي', quantity: 1 }] } };
+  it('القطعة بترجع للمخزن (زيادة بنفس الكمية مع شيلها من التذكرة)', () => {
+    expect(() => authorize([ticketW, { type: 'update', path: 'inventory/i6', data: { quantity: 4, updatedAt: 1 } }], before)).not.toThrow();
+  });
+  it('بس مايقدرش يزوّد أكتر، أو يزوّد من غير ما يشيل القطعة، أو يسحب', () => {
+    expect(() => authorize([ticketW, { type: 'update', path: 'inventory/i6', data: { quantity: 9 } }], before)).toThrow(/طلب تحويل/);
+    expect(() => authorize([{ type: 'update', path: 'inventory/i6', data: { quantity: 4 } }], before)).toThrow(/طلب تحويل/);
+    expect(() => authorize([ticketW, { type: 'update', path: 'inventory/i6', data: { quantity: 2 } }], before)).toThrow(/طلب تحويل/);
+    expect(() => authorize([ticketW, { type: 'update', path: 'inventory/i6', data: { quantity: 4, price: 1 } }], before)).toThrow(/طلب تحويل/);
+  });
+});
